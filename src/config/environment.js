@@ -11,6 +11,10 @@ const environmentSchema = z.object({
   CORS_ORIGIN: z.string().default('*'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000), // 15 minutes
   RATE_LIMIT_MAX: z.coerce.number().default(100),
+  JWT_ACCESS_SECRET: z.string().default('super_secret_access_key_12345'),
+  JWT_REFRESH_SECRET: z.string().default('super_secret_refresh_key_54321'),
+  ACCESS_TOKEN_EXPIRES: z.string().default('15m'),
+  REFRESH_TOKEN_EXPIRES: z.string().default('7d'),
 });
 
 const parsedEnv = environmentSchema.safeParse(process.env);

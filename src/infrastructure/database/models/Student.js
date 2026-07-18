@@ -22,7 +22,15 @@ const studentSchema = new Schema(
       required: [true, 'Roll number is required'],
       trim: true,
     },
-    guardianContact: {
+    guardianName: {
+      type: String,
+      trim: true,
+    },
+    guardianPhone: {
+      type: String,
+      trim: true,
+    },
+    notes: {
       type: String,
       trim: true,
     },
@@ -30,6 +38,14 @@ const studentSchema = new Schema(
       type: Boolean,
       default: true,
       required: true,
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    deletedAt: {
+      type: Date,
     },
   },
   {
@@ -41,8 +57,14 @@ const studentSchema = new Schema(
 
 // Indexes
 studentSchema.index({ class: 1 });
-studentSchema.index({ class: 1, rollNumber: 1 }, { unique: true });
 studentSchema.index({ lastName: 1 });
+studentSchema.index({ isDeleted: 1 });
+
+// Partial unique index: roll number must be unique per class only for non-deleted records
+studentSchema.index(
+  { class: 1, rollNumber: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false } }
+);
 
 // Virtual for full name
 studentSchema.virtual('fullName').get(function () {

@@ -34,6 +34,24 @@ export class ClassRepository extends BaseRepository {
   async findWithDetails(id) {
     return await this.findById(id, ['teacher']);
   }
+
+  /**
+   * Search classes using a text query on name or subject, applying filters and pagination.
+   * @param {string} query - Text search term
+   * @param {object} filter - Match filters
+   * @param {object} paginationOptions - Sorting and paging settings
+   * @returns {Promise<object>} Paginated docs result
+   */
+  async searchClasses(query = '', filter = {}, paginationOptions = {}) {
+    const searchFilter = { ...filter };
+    if (query) {
+      searchFilter.$or = [
+        { name: { $regex: query, $options: 'i' } },
+        { subject: { $regex: query, $options: 'i' } },
+      ];
+    }
+    return await this.findAndPaginate(searchFilter, paginationOptions);
+  }
 }
 
 export default ClassRepository;

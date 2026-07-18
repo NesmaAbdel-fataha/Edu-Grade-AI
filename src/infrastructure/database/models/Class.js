@@ -12,6 +12,16 @@ const classSchema = new Schema(
       required: [true, 'Academic year is required'],
       trim: true,
     },
+    gradeLevel: {
+      type: String,
+      required: [true, 'Grade level is required'],
+      trim: true,
+    },
+    semester: {
+      type: String,
+      required: [true, 'Semester is required'],
+      trim: true,
+    },
     teacher: {
       type: Schema.Types.ObjectId,
       ref: 'Teacher',
@@ -27,6 +37,14 @@ const classSchema = new Schema(
       default: true,
       required: true,
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    deletedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -39,6 +57,7 @@ const classSchema = new Schema(
 classSchema.index({ teacher: 1 });
 classSchema.index({ name: 1, academicYear: 1 });
 classSchema.index({ isActive: 1 });
+classSchema.index({ isDeleted: 1 });
 
 // Virtual populate for students (Class has many Students)
 classSchema.virtual('students', {

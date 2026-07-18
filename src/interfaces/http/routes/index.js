@@ -1,7 +1,17 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import authRouter from './auth.routes.js';
+import classRouter from './class.routes.js';
+import studentRouter from './student.routes.js';
 
 const router = Router();
+
+// Mount authentication routes
+router.use('/auth', authRouter);
+
+// Mount class and student routes
+router.use('/classes', classRouter);
+router.use('/students', studentRouter);
 
 /**
  * @route GET /health

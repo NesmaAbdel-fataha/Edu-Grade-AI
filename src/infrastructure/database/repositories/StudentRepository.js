@@ -34,6 +34,25 @@ export class StudentRepository extends BaseRepository {
   async findWithDetails(id) {
     return await this.findById(id, ['class']);
   }
+
+  /**
+   * Search students using a text query on name or roll number, applying filters and pagination.
+   * @param {string} query - Text search term
+   * @param {object} filter - Match filters
+   * @param {object} paginationOptions - Sorting and paging settings
+   * @returns {Promise<object>} Paginated docs result
+   */
+  async searchStudents(query = '', filter = {}, paginationOptions = {}) {
+    const searchFilter = { ...filter };
+    if (query) {
+      searchFilter.$or = [
+        { firstName: { $regex: query, $options: 'i' } },
+        { lastName: { $regex: query, $options: 'i' } },
+        { rollNumber: { $regex: query, $options: 'i' } },
+      ];
+    }
+    return await this.findAndPaginate(searchFilter, paginationOptions);
+  }
 }
 
 export default StudentRepository;

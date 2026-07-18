@@ -1,4 +1,5 @@
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
 import compression from 'compression';
 import env from './config/environment.js';
@@ -30,6 +31,7 @@ app.use(compression());
 // Parse JSON and URL-encoded body data
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(cookieParser());
 
 // Apply rate limiting to all requests
 app.use(rateLimiter);
