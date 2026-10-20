@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  parseAuthoredQuestionAnswers,
+  StructuredQuestionAnswerService,
+} from './StructuredQuestionAnswerService.js';
+import { createStructuredQuestionAnswerSchema } from '../interfaces/http/validations/structuredQuestionAnswer.validation.js';
+
+const authoredQuestions = [
+  { questionNumber: 'Q1' },
+  { questionNumber: 'Q2' },
+];
+
+test('structured answer creation accepts an omitted answer and preserves it as an empty student response', async () => {
+  const request = {
+    studentPaper: '64b000000000000000000001',
+    assessment: '64b000000000000000000002',
+    student: '64b000000000000000000003',
+    ocrExtraction: '64b000000000000000000004',
+    questionNumber: '1',
+    questionOrder: 0,
+    questionText: 'Explain gravity.',
+  };
+  assert.equal(createStructuredQuestionAnswerSchema.safeParse(request).success, true);
+  assert.equal(createStructuredQuestionAnswerSchema.safeParse({ ...request, answerText: '' }).success, true);
+
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  let storedData;
+  Object.assign(service, {
+    context: async () => {},
+    repo: {
+      findExistingQuestion: async () => null,
+      create: async (data) => { storedData = data; return data; },
+    },
+  });
+
+  await service.create({ role: 'admin' }, request);
+  assert.equal(storedData.answerText, '');
+});
+
+test('omitting answerText during an update does not overwrite an existing OCR answer', async () => {
+  const existingQuestion = {
+    answerText: 'The student response.',
+    toObject: () => ({ answerText: 'The student response.' }),
+  };
+  let updatePayload;
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  Object.assign(service, {
+    get: async () => existingQuestion,
+    context: async () => {},
+    repo: {
+      update: async (_id, data) => {
+        updatePayload = data;
+        return { ...existingQuestion, ...data };
+      },
+    },
+  });
+
+  await service.update('question-id', { role: 'admin' }, { questionText: 'Corrected prompt' });
+  assert.deepEqual(updatePayload, { questionText: 'Corrected prompt' });
+  assert.equal(existingQuestion.answerText, 'The student response.');
+});
+
+test('segments authored 1. and 2. markers while keeping the arithmetic answer with question 2', () => {
+  const parsed = parseAuthoredQuestionAnswers([
+    '1. Solve for x: 3x + 15 = 45',
+    '3x + 15 = 45',
+    '3x = 30',
+    'x = 10',
+    '2. Calculate the sum of 347 and 286.',
+    '347 + 286 = 633',
+  ].join('\n'), authoredQuestions);
+
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].questionNumber, '1');
+  assert.equal(parsed[0].questionText, 'Solve for x: 3x + 15 = 45');
+  assert.match(parsed[0].answerText, /3x \+ 15 = 45/);
+  assert.match(parsed[0].answerText, /3x = 30/);
+  assert.match(parsed[0].answerText, /x = 10/);
+  assert.equal(parsed[1].questionNumber, '2');
+  assert.equal(parsed[1].questionText, 'Calculate the sum of 347 and 286.');
+  assert.match(parsed[1].answerText, /347 \+ 286 = 633/);
+  assert.doesNotMatch(parsed.map((question) => question.questionNumber).join(','), /347/);
+});
+
+test('numeric lines in answer content do not become question boundaries', () => {
+  const parsed = parseAuthoredQuestionAnswers([
+    '1) Calculate the values.',
+    '347 + 286 = 633',
+    '2026',
+    '2,000',
+    'Answer: 633',
+  ].join('\n'), authoredQuestions);
+
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].questionNumber, '1');
+  assert.match(parsed[0].answerText, /347 \+ 286 = 633/);
+  assert.match(parsed[0].answerText, /2026/);
+  assert.match(parsed[0].answerText, /2,000/);
+});
+
+test('supports Q1 and Question 2 marker formats', () => {
+  const parsed = parseAuthoredQuestionAnswers([
+    'Q1 What is the first answer?',
+    'First.',
+    'Question 2: What is the second answer?',
+    'Second.',
+  ].join('\n'), authoredQuestions);
+
+  assert.deepEqual(parsed.map(({ questionNumber, questionText, answerText }) => ({
+    questionNumber,
+    questionText,
+    answerText,
+  })), [
+    { questionNumber: '1', questionText: 'What is the first answer?', answerText: 'First.' },
+    { questionNumber: '2', questionText: 'What is the second answer?', answerText: 'Second.' },
+  ]);
+});
+
+test('ignores question markers that are not authored for the assessment', () => {
+  const parsed = parseAuthoredQuestionAnswers([
+    '1. First authored question.',
+    'My work continues.',
+    'Question 347: this is answer content, not an authored question.',
+    '347 + 286 = 633',
+  ].join('\n'), authoredQuestions);
+
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].questionNumber, '1');
+  assert.match(parsed[0].answerText, /Question 347/);
+  assert.match(parsed[0].answerText, /347 \+ 286 = 633/);
+});
+
+test('segmentation obtains valid question numbers from the paper assessment', async () => {
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  const created = [];
+  Object.assign(service, {
+    assertId: () => {},
+    papers: {
+      findById: async () => ({
+        _id: 'paper',
+        assessment: 'assessment',
+        student: 'student',
+      }),
+    },
+    ocr: {
+      findByStudentPaperId: async () => [{
+        _id: 'extraction',
+        status: 'Completed',
+        extractedText: '1. Authored question.\nAnswer 347.\n2. Next question.\n347 + 286 = 633',
+      }],
+    },
+    context: async () => {},
+    repo: { findByOCRExtractionId: async () => [] },
+    assessmentQuestions: {
+      findByAssessmentId: async (assessmentId) => {
+        assert.equal(assessmentId, 'assessment');
+        return authoredQuestions;
+      },
+    },
+    create: async (_user, data) => {
+      created.push(data);
+      return data;
+    },
+  });
+
+  const result = await service.segment('paper', { role: 'admin' });
+
+  assert.equal(result.length, 2);
+  assert.deepEqual(created.map((question) => question.questionNumber), ['1', '2']);
+  assert.match(created[1].answerText, /347 \+ 286 = 633/);
+});
+
+test('student-answer segmentation retains its authored-question requirement', async () => {
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  Object.assign(service, {
+    assertId: () => {},
+    papers: {
+      findById: async () => ({
+        _id: 'paper',
+        assessment: 'assessment',
+        student: 'student',
+        ocrStatus: 'Completed',
+      }),
+    },
+    ocr: {
+      findByStudentPaperId: async () => [{
+        _id: 'extraction',
+        status: 'Completed',
+        extractedText: 'Question 1: Explain gravity.\nIt attracts matter.',
+      }],
+    },
+    context: async () => {},
+    repo: { findByOCRExtractionId: async () => [] },
+    assessmentQuestions: { findByAssessmentId: async () => [] },
+  });
+
+  await assert.rejects(
+    service.segment('paper', { role: 'admin' }),
+    /OCR text contains no authored question markers/
+  );
+});
+
+test('Published assessment answer structuring is scoped to a new, ungraded paper', async () => {
+  const paper = {
+    _id: '64b000000000000000000111',
+    assessment: '64b000000000000000000112',
+    student: '64b000000000000000000113',
+    ocrStatus: 'Completed',
+    correctionStatus: 'Pending',
+    teacherReviewStatus: 'Pending',
+    createdAt: new Date('2026-10-19T10:00:00Z'),
+  };
+  const extraction = {
+    _id: '64b000000000000000000114',
+    studentPaper: paper._id,
+    status: 'Completed',
+  };
+  const assessment = {
+    _id: paper.assessment,
+    class: '64b000000000000000000115',
+    status: 'Published',
+    publishedAt: new Date('2026-10-19T09:00:00Z'),
+  };
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  Object.assign(service, {
+    papers: { findById: async () => paper },
+    ocr: { findById: async () => extraction },
+    assessments: { findById: async () => assessment },
+    students: { findById: async () => ({ _id: paper.student }) },
+    classes: { findById: async () => ({ teacher: '64b000000000000000000116' }) },
+    grades: { findExistingGrade: async () => null },
+  });
+
+  await service.context({ role: 'admin' }, {
+    studentPaper: paper._id,
+    assessment: assessment._id,
+    student: paper.student,
+    ocrExtraction: extraction._id,
+  }, { requireWritable: true });
+
+  service.grades.findExistingGrade = async () => ({ _id: 'existing-grade' });
+  await assert.rejects(
+    service.context({ role: 'admin' }, {
+      studentPaper: paper._id,
+      assessment: assessment._id,
+      student: paper.student,
+      ocrExtraction: extraction._id,
+    }, { requireWritable: true }),
+    /existing grade/
+  );
+  await service.context({ role: 'admin' }, {
+    studentPaper: paper._id,
+    assessment: assessment._id,
+    student: paper.student,
+    ocrExtraction: extraction._id,
+  });
+});

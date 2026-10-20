@@ -44,6 +44,14 @@ const studentPaperSchema = new Schema(
       default: 'Pending',
       required: true,
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    deletedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -55,9 +63,16 @@ const studentPaperSchema = new Schema(
 // Indexes
 studentPaperSchema.index({ student: 1 });
 studentPaperSchema.index({ assessment: 1 });
-studentPaperSchema.index({ student: 1, assessment: 1 }, { unique: true });
 studentPaperSchema.index({ ocrStatus: 1 });
 studentPaperSchema.index({ correctionStatus: 1 });
+studentPaperSchema.index({ teacherReviewStatus: 1 });
+studentPaperSchema.index({ isDeleted: 1 });
+
+// Compound unique index ensuring one active paper per student per assessment
+studentPaperSchema.index(
+  { student: 1, assessment: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false } }
+);
 
 export const StudentPaper = model('StudentPaper', studentPaperSchema);
 export default StudentPaper;

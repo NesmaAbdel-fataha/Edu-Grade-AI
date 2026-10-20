@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import env from '../../config/environment.js';
 import logger from '../logging/WinstonLogger.js';
+import Grade from './models/Grade.js';
+import StudentPaper from './models/StudentPaper.js';
 
 export class MongoConnector {
   constructor() {
@@ -51,10 +53,52 @@ export class MongoConnector {
     try {
       logger.info('🔌 MongoDB: Initializing database connection...');
       await mongoose.connect(this.uri, options);
+      await this.migrateGradeIndex();
+      await this.migrateStudentPaperIndex();
     } catch (error) {
       logger.error('❌ MongoDB: Failed to establish initial connection:', error);
       throw error;
     }
+  }
+
+  /**
+   * Replaces only the legacy Grade compound index, which blocked re-grading after
+   * soft deletion, with the active-record partial unique index.
+   */
+  async migrateGradeIndex() {
+    const indexes = await Grade.collection.indexes();
+    const legacyIndex = indexes.find((index) =>
+      index.name === 'student_1_assessment_1' &&
+      index.unique === true &&
+      index.partialFilterExpression === undefined
+    );
+
+    if (legacyIndex) {
+      await Grade.collection.dropIndex(legacyIndex.name);
+      logger.info('Migrated legacy Grade student/assessment unique index to soft-delete-compatible index.');
+    }
+
+    await Grade.collection.createIndex(
+      { student: 1, assessment: 1 },
+      { name: 'grade_active_student_assessment_unique', unique: true, partialFilterExpression: { isDeleted: false } }
+    );
+  }
+
+  /** Replaces only the legacy StudentPaper unique index so soft-deleted papers
+   * do not prevent a later, active re-submission. */
+  async migrateStudentPaperIndex() {
+    const indexes = await StudentPaper.collection.indexes();
+    const activeIndex = indexes.find((index) => index.key.student === 1 && index.key.assessment === 1 && index.unique === true && index.partialFilterExpression?.isDeleted === false);
+    if (activeIndex) return;
+    const legacyIndex = indexes.find((index) => index.name === 'student_1_assessment_1' && index.unique === true && index.partialFilterExpression === undefined);
+    if (legacyIndex) {
+      await StudentPaper.collection.dropIndex(legacyIndex.name);
+      logger.info('Migrated legacy StudentPaper student/assessment unique index to soft-delete-compatible index.');
+    }
+    await StudentPaper.collection.createIndex(
+      { student: 1, assessment: 1 },
+      { name: 'student_paper_active_student_assessment_unique', unique: true, partialFilterExpression: { isDeleted: false } }
+    );
   }
 
   /**

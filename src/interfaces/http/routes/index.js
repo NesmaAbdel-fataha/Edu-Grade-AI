@@ -3,15 +3,35 @@ import mongoose from 'mongoose';
 import authRouter from './auth.routes.js';
 import classRouter from './class.routes.js';
 import studentRouter from './student.routes.js';
+import assessmentRouter from './assessment.routes.js';
+import studentPaperRouter from './studentPaper.routes.js';
+import gradeRouter from './grade.routes.js';
+import reportRouter from './report.routes.js';
+import learningOutcomeRouter from './learningOutcome.routes.js';
+import assessmentLearningOutcomeRouter from './assessmentLearningOutcome.routes.js';
+import studentLearningOutcomeResultRouter from './studentLearningOutcomeResult.routes.js';
+import structuredQuestionAnswerRouter from './structuredQuestionAnswer.routes.js';
+import assessmentQuestionRouter from './assessmentQuestion.routes.js';
+import evaluationRouter from './evaluation.routes.js';
 
 const router = Router();
 
 // Mount authentication routes
 router.use('/auth', authRouter);
 
-// Mount class and student routes
+// Mount class, student, assessment, and student-paper routes
 router.use('/classes', classRouter);
 router.use('/students', studentRouter);
+router.use('/assessments', assessmentRouter);
+router.use('/student-papers', studentPaperRouter);
+router.use('/grades', gradeRouter);
+router.use('/reports', reportRouter);
+router.use('/learning-outcomes', learningOutcomeRouter);
+router.use('/', assessmentLearningOutcomeRouter);
+router.use('/', studentLearningOutcomeResultRouter);
+router.use('/structured-question-answers', structuredQuestionAnswerRouter);
+router.use('/assessment-questions', assessmentQuestionRouter);
+router.use('/', evaluationRouter);
 
 /**
  * @route GET /health

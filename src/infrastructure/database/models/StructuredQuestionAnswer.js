@@ -1,0 +1,6 @@
+import { Schema, model } from 'mongoose';
+const schema=new Schema({studentPaper:{type:Schema.Types.ObjectId,ref:'StudentPaper',required:true},assessment:{type:Schema.Types.ObjectId,ref:'Assessment',required:true},student:{type:Schema.Types.ObjectId,ref:'Student',required:true},ocrExtraction:{type:Schema.Types.ObjectId,ref:'OCRExtraction',required:true},questionNumber:{type:String,required:true,trim:true},questionOrder:{type:Number,required:true,min:0},questionText:{type:String,required:true,trim:true},answerText:{type:String,default:''},pageStart:{type:Number,min:1},pageEnd:{type:Number,min:1},sourceTextRange:{type:String,trim:true},learningOutcome:{type:Schema.Types.ObjectId,ref:'LearningOutcome'},isDeleted:{type:Boolean,default:false,required:true},deletedAt:Date},{timestamps:true,toJSON:{virtuals:true},toObject:{virtuals:true}});
+schema.path('pageEnd').validate(function(v){return !v||!this.pageStart||v>=this.pageStart},'Page end cannot precede page start');
+for(const key of ['studentPaper','assessment','student','ocrExtraction','learningOutcome','isDeleted']) schema.index({[key]:1});
+schema.index({ocrExtraction:1,questionNumber:1},{unique:true,partialFilterExpression:{isDeleted:false}});
+export const StructuredQuestionAnswer=model('StructuredQuestionAnswer',schema); export default StructuredQuestionAnswer;

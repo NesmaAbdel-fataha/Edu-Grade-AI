@@ -15,4 +15,8 @@ router.get('/:id', classController.getById);
 router.put('/:id', validateRequest(updateClassSchema), classController.update);
 router.delete('/:id', classController.delete);
 
+// Nested Route for assessments belonging to a class
+import assessmentController from '../controllers/AssessmentController.js';
+router.get('/:classId/assessments', assessmentController.getByClassId);
+
 export default router;

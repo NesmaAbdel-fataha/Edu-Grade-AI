@@ -34,6 +34,14 @@ const reportSchema = new Schema(
       default: Date.now,
       required: true,
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    deletedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -44,6 +52,7 @@ const reportSchema = new Schema(
 reportSchema.index({ teacher: 1 });
 reportSchema.index({ class: 1 });
 reportSchema.index({ type: 1 });
+reportSchema.index({ isDeleted: 1 });
 
 export const Report = model('Report', reportSchema);
 export default Report;

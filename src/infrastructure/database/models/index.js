@@ -6,6 +6,15 @@ import StudentPaper from './StudentPaper.js';
 import Grade from './Grade.js';
 import Report from './Report.js';
 import Notification from './Notification.js';
+import LearningOutcome from './LearningOutcome.js';
+import AssessmentLearningOutcome from './AssessmentLearningOutcome.js';
+import StudentLearningOutcomeResult from './StudentLearningOutcomeResult.js';
+import OCRExtraction from './OCRExtraction.js';
+import StructuredQuestionAnswer from './StructuredQuestionAnswer.js';
+import AssessmentQuestion from './AssessmentQuestion.js';
+import StructuredQuestionAnswerEvaluation from './StructuredQuestionAnswerEvaluation.js';
+import AssessmentExamPaper from './AssessmentExamPaper.js';
+import AssessmentAnswerKey from './AssessmentAnswerKey.js';
 
 export {
   Teacher,
@@ -16,6 +25,15 @@ export {
   Grade,
   Report,
   Notification,
+  LearningOutcome,
+  AssessmentLearningOutcome,
+  StudentLearningOutcomeResult,
+  OCRExtraction,
+  StructuredQuestionAnswer,
+  AssessmentQuestion,
+  StructuredQuestionAnswerEvaluation,
+  AssessmentExamPaper,
+  AssessmentAnswerKey,
 };
 export default {
   Teacher,
@@ -26,4 +44,13 @@ export default {
   Grade,
   Report,
   Notification,
+  LearningOutcome,
+  AssessmentLearningOutcome,
+  StudentLearningOutcomeResult,
+  OCRExtraction,
+  StructuredQuestionAnswer,
+  AssessmentQuestion,
+  StructuredQuestionAnswerEvaluation,
+  AssessmentExamPaper,
+  AssessmentAnswerKey,
 };

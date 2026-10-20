@@ -5,6 +5,7 @@ import authenticate from '../middlewares/auth.js';
 import validateRequest from '../middlewares/validation.js';
 import { addStudentSchema, updateStudentSchema } from '../validations/student.validation.js';
 import { BadRequestError } from '../../../core/errors/AppError.js';
+import gradeController from '../controllers/GradeController.js';
 
 const router = Router();
 
@@ -44,5 +45,6 @@ router.get('/:id', studentController.getById);
 router.put('/:id', validateRequest(updateStudentSchema), studentController.update);
 router.delete('/:id', studentController.delete);
 router.post('/import', uploadExcel, studentController.importExcel);
+router.get('/:studentId/grades', gradeController.getByStudent);
 
 export default router;

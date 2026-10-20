@@ -7,16 +7,19 @@ import env from './environment.js';
  * @param {import('express').Express} app - Express app instance
  */
 export const configureSecurity = (app) => {
-  // Helmet defaults help protect against common web vulnerabilities by setting HTTP headers correctly
-  app.use(helmet());
+  // Helmet defaults with crossOriginResourcePolicy set to cross-origin to allow static media access
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
 
   // Setup CORS options
   const corsOptions = {
-    origin: env.CORS_ORIGIN === '*' ? '*' : env.CORS_ORIGIN.split(','),
+    origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
-    // Browsers block credential requests when origin is wildcard
-    credentials: env.CORS_ORIGIN !== '*',
+    credentials: true,
     maxAge: 86400, // Cache preflight requests for 24 hours
   };
 

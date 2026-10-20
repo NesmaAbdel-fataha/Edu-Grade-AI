@@ -51,11 +51,22 @@ const assessmentSchema = new Schema(
     status: {
       type: String,
       enum: {
-        values: ['Draft', 'ReadyForCorrection', 'Correcting', 'Reviewed', 'Published'],
+        values: ['Draft', 'ReadyForCorrection', 'Correcting', 'Reviewed', 'Published', 'Closed'],
         message: '{VALUE} is not a valid assessment status',
       },
       default: 'Draft',
       required: true,
+    },
+    publishedAt: {
+      type: Date,
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    deletedAt: {
+      type: Date,
     },
   },
   {
@@ -70,6 +81,7 @@ assessmentSchema.index({ class: 1 });
 assessmentSchema.index({ status: 1 });
 assessmentSchema.index({ date: -1 });
 assessmentSchema.index({ class: 1, type: 1 });
+assessmentSchema.index({ isDeleted: 1 });
 
 // Virtual populate for student papers (Assessment has many Student Papers)
 assessmentSchema.virtual('studentPapers', {

@@ -8,6 +8,7 @@ import configureSecurity from './config/security.js';
 import rateLimiter from './interfaces/http/middlewares/rateLimiter.js';
 import apiRouter from './interfaces/http/routes/index.js';
 import errorHandler from './interfaces/http/middlewares/errorHandler.js';
+import path from 'path';
 import { NotFoundError } from './core/errors/AppError.js';
 
 const app = express();
@@ -27,6 +28,16 @@ configureSecurity(app);
 
 // Compress all HTTP responses
 app.use(compression());
+
+// Serve uploaded files statically with cross-origin access
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(path.join(process.cwd(), 'uploads'))
+);
 
 // Parse JSON and URL-encoded body data
 app.use(express.json({ limit: '10mb' }));

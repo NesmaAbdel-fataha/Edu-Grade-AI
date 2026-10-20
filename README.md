@@ -99,3 +99,9 @@ npm start
 - **Health Check**:
   - `GET http://localhost:5000/health` or `GET http://localhost:5000/api/v1/health`
   - Returns current uptime, timestamp, active environment, and database state.
+- **Assessment exam-paper OCR** (authenticated):
+  - Upload the source document with `POST /api/v1/assessments/:id/exam-papers` as multipart field `file`.
+  - Read the latest OCR draft with `GET /api/v1/assessments/:id/exam-papers/latest`.
+  - Run or retry OCR with `POST /api/v1/assessments/:id/exam-papers/:examPaperId/ocr`.
+  - Edit draft questions with `PUT /api/v1/assessments/:id/exam-papers/:examPaperId/questions` and explicitly create grading questions with `POST /api/v1/assessments/:id/exam-papers/:examPaperId/confirm`.
+  - Exam papers are private files under `storage/assessment-exams/`. PDFs are limited to 20 MB; JPEG, PNG, and WEBP files are limited to 5 MB. OCR questions remain drafts until confirmed and require teacher-entered marks, expected answers, and mapped learning outcomes.

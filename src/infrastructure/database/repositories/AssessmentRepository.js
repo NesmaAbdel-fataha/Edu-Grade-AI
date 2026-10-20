@@ -45,6 +45,24 @@ export class AssessmentRepository extends BaseRepository {
   async findWithDetails(id) {
     return await this.findById(id, ['class']);
   }
+
+  /**
+   * Search and filter assessments with pagination and sorting.
+   * @param {string} query - Keyword for title/subject search
+   * @param {object} filter - Filters (class, subject, type, status, date)
+   * @param {object} paginationOptions - Page, limit, sortBy, populate
+   * @returns {Promise<object>} Paginated docs
+   */
+  async searchAssessments(query = '', filter = {}, paginationOptions = {}) {
+    const searchFilter = { ...filter };
+    if (query) {
+      searchFilter.$or = [
+        { title: { $regex: query, $options: 'i' } },
+        { subject: { $regex: query, $options: 'i' } },
+      ];
+    }
+    return await this.findAndPaginate(searchFilter, paginationOptions);
+  }
 }
 
 export default AssessmentRepository;

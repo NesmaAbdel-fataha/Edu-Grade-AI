@@ -35,6 +35,10 @@ export class ReportRepository extends BaseRepository {
   async findByType(type, options = {}) {
     return await this.find({ type }, options);
   }
+
+  async searchReports(filter = {}, options = {}) {
+    return await this.findAndPaginate(filter, options);
+  }
 }
 
 export default ReportRepository;
