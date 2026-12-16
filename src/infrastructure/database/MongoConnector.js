@@ -41,6 +41,10 @@ export class MongoConnector {
    * Connect to the MongoDB database.
    */
   async connect() {
+    // Serverless: a warm invocation already holds a live connection, so reuse it
+    // instead of opening (and re-running the migrations against) a new one.
+    if (mongoose.connection.readyState === 1) return;
+
     // Optimal production configuration options
     const options = {
       serverSelectionTimeoutMS: 5000, // Timeout fast in dev/test if MongoDB is down
