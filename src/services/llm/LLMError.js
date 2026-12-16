@@ -19,6 +19,9 @@ export class LLMError extends Error {
 
     const status = response.status;
     const remoteMessage = parsedJson?.error?.message || '';
+    // Retries are already spent here; the message must not imply a single attempt.
+    const attempts = Number(response.retryAttempts) > 1 ? Number(response.retryAttempts) : 1;
+    const after = attempts > 1 ? ` after ${attempts} attempts` : '';
 
     if (status === 400) {
       const isModelIssue = /model|not found/i.test(remoteMessage);
@@ -42,7 +45,7 @@ export class LLMError extends Error {
     if (status === 429) {
       return new LLMError(
         'RATE_LIMIT_EXCEEDED',
-        'LLM provider rate limit or quota exceeded (free-tier limits may apply).',
+        `LLM provider rate limit or quota exceeded (free-tier limits may apply)${after}.`,
         429
       );
     }
@@ -50,7 +53,7 @@ export class LLMError extends Error {
     if (status >= 500) {
       return new LLMError(
         'PROVIDER_UNAVAILABLE',
-        `LLM provider service temporarily unavailable (upstream status ${status}).`,
+        `LLM provider service temporarily unavailable (upstream status ${status})${after}.`,
         502
       );
     }

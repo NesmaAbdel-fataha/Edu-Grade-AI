@@ -236,3 +236,47 @@ test('segmentation still extracts question markers and answer text from OCR tran
   assert.equal(segmented[1].questionNumber, '2');
   assert.equal(segmented[1].answerText, 'Blue.');
 });
+
+test('GeminiOCRProvider retries a transient overload instead of failing the paper', async (t) => {
+  const { uploadDirectory, filename } = await createImageDirectory(t);
+  const seen = [];
+  const provider = new GeminiOCRProvider({
+    apiKey: 'test-key',
+    uploadDirectory,
+    retryBaseDelayMs: 1,
+    fetchImpl: async () => {
+      seen.push('attempt');
+      if (seen.length < 3) {
+        return { ok: false, status: 503, json: async () => ({ error: { message: 'The model is overloaded.' } }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: 'سؤال ١: ما اسم العنصر؟\nالذرة' }] } }] }),
+      };
+    },
+  });
+
+  const result = await provider.extract([`http://127.0.0.1/uploads/papers/${filename}`]);
+  assert.equal(seen.length, 3);
+  assert.match(result.extractedText, /الذرة/);
+});
+
+test('GeminiOCRProvider says plainly when retries are exhausted', async (t) => {
+  const { uploadDirectory, filename } = await createImageDirectory(t);
+  let attempts = 0;
+  const provider = new GeminiOCRProvider({
+    apiKey: 'test-key',
+    uploadDirectory,
+    retryBaseDelayMs: 1,
+    fetchImpl: async () => {
+      attempts += 1;
+      return { ok: false, status: 503, json: async () => ({ error: { message: 'The model is overloaded.' } }) };
+    },
+  });
+
+  await assert.rejects(
+    provider.extract([`http://127.0.0.1/uploads/papers/${filename}`]),
+    /Gemini OCR service failed \(HTTP 503\) after 3 attempts/
+  );
+  assert.equal(attempts, 3);
+});

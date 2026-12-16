@@ -3,6 +3,7 @@ import PromptBuilder from './PromptBuilder.js';
 import LLMOutputValidator from './LLMOutputValidator.js';
 import LLMError from './LLMError.js';
 import env from '../../config/environment.js';
+import { fetchWithRetry } from '../../utils/providerRetry.js';
 
 function sanitizeSchemaForGemini(schema) {
   if (!schema || typeof schema !== 'object') {
@@ -29,6 +30,8 @@ export class GeminiLLMProvider extends LLMProvider {
     this.apiKey = options.apiKey !== undefined ? options.apiKey : env.LLM_API_KEY;
     this.baseURL = (options.baseURL || env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs || env.LLM_TIMEOUT_MS || 30000;
+    this.retryAttempts = options.retryAttempts ?? 3;
+    this.retryBaseDelayMs = options.retryBaseDelayMs ?? 800;
   }
 
   async evaluateQuestion(input) {
@@ -64,7 +67,7 @@ export class GeminiLLMProvider extends LLMProvider {
     };
 
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetchWithRetry(fetch, endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -72,7 +75,7 @@ export class GeminiLLMProvider extends LLMProvider {
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
+      }, { attempts: this.retryAttempts, baseDelayMs: this.retryBaseDelayMs });
 
       if (!response.ok) {
         throw await LLMError.fromHttpResponse(response);
@@ -127,7 +130,7 @@ export class GeminiLLMProvider extends LLMProvider {
     };
 
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetchWithRetry(fetch, endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -135,7 +138,7 @@ export class GeminiLLMProvider extends LLMProvider {
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
+      }, { attempts: this.retryAttempts, baseDelayMs: this.retryBaseDelayMs });
 
       if (!response.ok) {
         throw await LLMError.fromHttpResponse(response);

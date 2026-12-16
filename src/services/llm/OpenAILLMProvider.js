@@ -3,6 +3,7 @@ import PromptBuilder from './PromptBuilder.js';
 import LLMOutputValidator from './LLMOutputValidator.js';
 import LLMError from './LLMError.js';
 import env from '../../config/environment.js';
+import { fetchWithRetry } from '../../utils/providerRetry.js';
 
 export class OpenAILLMProvider extends LLMProvider {
   constructor(options = {}) {
@@ -12,6 +13,8 @@ export class OpenAILLMProvider extends LLMProvider {
     this.apiKey = options.apiKey !== undefined ? options.apiKey : env.LLM_API_KEY;
     this.baseURL = (options.baseURL || env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs || env.LLM_TIMEOUT_MS || 30000;
+    this.retryAttempts = options.retryAttempts ?? 3;
+    this.retryBaseDelayMs = options.retryBaseDelayMs ?? 800;
   }
 
   async evaluateQuestion(input) {
@@ -45,7 +48,7 @@ export class OpenAILLMProvider extends LLMProvider {
     };
 
     try {
-      const response = await fetch(`${this.baseURL}/chat/completions`, {
+      const response = await fetchWithRetry(fetch, `${this.baseURL}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -53,7 +56,7 @@ export class OpenAILLMProvider extends LLMProvider {
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
+      }, { attempts: this.retryAttempts, baseDelayMs: this.retryBaseDelayMs });
 
       if (!response.ok) {
         throw await LLMError.fromHttpResponse(response);
@@ -106,7 +109,7 @@ export class OpenAILLMProvider extends LLMProvider {
     };
 
     try {
-      const response = await fetch(`${this.baseURL}/chat/completions`, {
+      const response = await fetchWithRetry(fetch, `${this.baseURL}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -114,7 +117,7 @@ export class OpenAILLMProvider extends LLMProvider {
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
+      }, { attempts: this.retryAttempts, baseDelayMs: this.retryBaseDelayMs });
 
       if (!response.ok) {
         throw await LLMError.fromHttpResponse(response);

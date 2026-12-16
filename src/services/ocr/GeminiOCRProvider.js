@@ -3,6 +3,7 @@ import path from 'node:path';
 import OCRProvider from './OCRProvider.js';
 import env from '../../config/environment.js';
 import storageService from '../storage/StorageService.js';
+import { fetchWithRetry } from '../../utils/providerRetry.js';
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const TRANSCRIPTION_PROMPT = [
@@ -52,6 +53,8 @@ export class GeminiOCRProvider extends OCRProvider {
     )?.trim();
     this.baseURL = (options.baseURL || env.OCR_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs || env.OCR_TIMEOUT_MS;
+    this.retryAttempts = options.retryAttempts ?? 3;
+    this.retryBaseDelayMs = options.retryBaseDelayMs ?? 800;
     this.uploadDirectory =
       options.uploadDirectory || path.join(process.cwd(), 'uploads', 'papers');
     this.fetchImpl = options.fetchImpl || fetch;
@@ -283,7 +286,7 @@ export class GeminiOCRProvider extends OCRProvider {
     };
 
     try {
-      const response = await this.fetchImpl(endpoint, {
+      const response = await fetchWithRetry(this.fetchImpl, endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -291,7 +294,7 @@ export class GeminiOCRProvider extends OCRProvider {
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
+      }, { attempts: this.retryAttempts, baseDelayMs: this.retryBaseDelayMs });
 
       if (!response.ok) {
         throw await this.createHttpError(response);
@@ -365,8 +368,12 @@ export class GeminiOCRProvider extends OCRProvider {
         status
       );
     }
+    // Retries are already spent by the time an error is built, so say so plainly.
+    const attempts = Number(response.retryAttempts) > 1 ? Number(response.retryAttempts) : 1;
+    const after = attempts > 1 ? ` after ${attempts} attempts` : '';
+
     if (status === 429) {
-      return new OCRProviderError('RATE_LIMIT_EXCEEDED', 'Gemini OCR rate limit exceeded (HTTP 429).', status);
+      return new OCRProviderError('RATE_LIMIT_EXCEEDED', `Gemini OCR rate limit exceeded (HTTP 429)${after}.`, status);
     }
     if (status === 400) {
       return new OCRProviderError(
@@ -378,7 +385,7 @@ export class GeminiOCRProvider extends OCRProvider {
     if (status >= 500) {
       return new OCRProviderError(
         'PROVIDER_UNAVAILABLE',
-        `Gemini OCR service failed (HTTP ${status}).`,
+        `Gemini OCR service failed (HTTP ${status})${after}.`,
         status
       );
     }
