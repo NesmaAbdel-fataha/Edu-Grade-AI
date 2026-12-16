@@ -12,21 +12,13 @@ import OCRProviderFactory from './ocr/OCRProviderFactory.js';
 import storageService from './storage/StorageService.js';
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
 import { validateExamPaperFileMetadata, validateExamPaperFileSignature } from '../utils/examPaperFile.js';
+import { isNonQuestionLine, readQuestionMarker, splitMarksAnnotation, stripBidiMarks } from '../utils/questionMarker.js';
 
 const EDITABLE_ASSESSMENT_STATUSES = ['Draft', 'ReadyForCorrection'];
 const STORED_FILENAME_PATTERN = /^[0-9a-f-]+\.(?:pdf|jpe?g|png|webp)$/i;
 
 export function extractExamQuestions(extractedText) {
-  const lines = String(extractedText || '').replace(/\r\n?/g, '\n').split('\n');
-  const questionNumber = String.raw`[\p{Nd}]+(?:[.\u066B][\p{Nd}]+)*(?:\([a-z\p{Nd}]+\))?`;
-  const prefixedMarker = new RegExp(
-    String.raw`^\s*(?:question|q)\s*(${questionNumber})(?![.\u066B]\p{Nd})(?:\s*[.):]\s*|\s+|$)(.*)$`,
-    'iu'
-  );
-  const numberedMarker = new RegExp(
-    String.raw`^\s*(${questionNumber})(?![.\u066B]\p{Nd})\s*[.):]\s*(.*)$`,
-    'u'
-  );
+  const lines = stripBidiMarks(extractedText).replace(/\r\n?/g, '\n').split('\n');
   const questions = [];
   let current = null;
 
@@ -39,19 +31,21 @@ export function extractExamQuestions(extractedText) {
   };
 
   for (const line of lines) {
-    const match = line.match(prefixedMarker) || line.match(numberedMarker);
-    if (match) {
+    const marker = readQuestionMarker(line);
+    if (marker) {
       saveCurrent();
+      const { text, maximumMarks } = splitMarksAnnotation(marker.text);
       current = {
-        questionNumber: match[1].trim(),
-        questionText: match[2].trim(),
-        maximumMarks: null,
+        questionNumber: marker.questionNumber,
+        questionText: text,
+        maximumMarks,
         expectedAnswer: '',
         learningOutcome: null,
         rubric: '',
         markingCriteria: [],
       };
     } else if (current && line.trim()) {
+      if (isNonQuestionLine(line)) continue;
       current.questionText = `${current.questionText}${current.questionText ? '\n' : ''}${line.trim()}`;
     }
   }

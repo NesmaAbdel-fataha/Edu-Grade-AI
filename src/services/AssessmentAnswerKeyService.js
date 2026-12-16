@@ -11,17 +11,12 @@ import OCRProviderFactory from './ocr/OCRProviderFactory.js';
 import storageService from './storage/StorageService.js';
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
 import { normalizeQuestionNumber } from '../utils/questionNumber.js';
+import { isNonQuestionLine, readQuestionMarker, splitMarksAnnotation, stripBidiMarks } from '../utils/questionMarker.js';
 import { validateExamPaperFileMetadata, validateExamPaperFileSignature } from '../utils/examPaperFile.js';
 
 const ALLOWED_ASSESSMENT_STATUSES = ['Draft', 'ReadyForCorrection', 'Correcting'];
 const STORED_FILENAME_PATTERN = /^[0-9a-f-]+\.(?:pdf|jpe?g|png|webp)$/i;
 const UNREADABLE_MARKER = /\[unreadable\]/i;
-const ANSWER_MARKER_PREFIX = String.raw`(?:question|q)\s*`;
-const ANSWER_NUMBER = String.raw`[\p{Nd}]+(?:[.\u066B][\p{Nd}]+)*(?:\([a-z\p{Nd}]+\))?`;
-const ANSWER_MARKER = new RegExp(
-  String.raw`^\s*(?:(?:${ANSWER_MARKER_PREFIX})(${ANSWER_NUMBER})(?![.\u066B]\p{Nd})(?:\s*[.):]\s*|\s+|$)|(${ANSWER_NUMBER})(?![.\u066B]\p{Nd})\s*[.):]\s*)(.*)$`,
-  'iu'
-);
 
 export function extractAnswerKeyDrafts(extractedText) {
   const answers = [];
@@ -32,15 +27,16 @@ export function extractAnswerKeyDrafts(extractedText) {
     }
   };
 
-  for (const line of String(extractedText || '').replace(/\r\n?/g, '\n').split('\n')) {
-    const match = line.match(ANSWER_MARKER);
-    if (match) {
+  for (const line of stripBidiMarks(extractedText).replace(/\r\n?/g, '\n').split('\n')) {
+    const marker = readQuestionMarker(line);
+    if (marker) {
       saveCurrent();
       current = {
-        questionNumber: (match[1] || match[2]).trim(),
-        answerText: match[3].trim(),
+        questionNumber: marker.questionNumber,
+        answerText: splitMarksAnnotation(marker.text).text,
       };
     } else if (current && line.trim()) {
+      if (isNonQuestionLine(line)) continue;
       current.answerText = `${current.answerText}${current.answerText ? '\n' : ''}${line.trim()}`;
     }
   }

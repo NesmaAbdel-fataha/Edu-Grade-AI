@@ -231,3 +231,33 @@ test('a storage failure keeps the answer-key record so the delete can be retried
   await assert.rejects(service.deleteKey(assessmentId, keyId, user), /Storage bucket unavailable/);
   assert.deepEqual(deletedRows, []);
 });
+
+test('extracts the five answers of a printed Arabic answer key whose markers are wrapped in parentheses', () => {
+  assert.deepEqual(extractAnswerKeyDrafts([
+    'نموذج الإجابة — مادة العلوم',
+    '',
+    'الصف الأول الإعدادي',
+    '',
+    'عدد الأسئلة: ٥    الدرجة الكلية: ١٠',
+    '',
+    'الإجابات النموذجية للأسئلة:',
+    '',
+    '(١) الذرة. (٢ درجة)',
+    '',
+    '(٢) المخلوط المتجانس (المحلول). (٢ درجة)',
+    '',
+    '(٣) تتحول الطاقة الكهربائية إلى طاقة ضوئية وحرارة. (٢ درجة)',
+    '',
+    '(٤) قوة الاحتكاك. (٢ درجة)',
+    '',
+    '(٥) عملية البناء الضوئي. (٢ درجة)',
+    '',
+    'انتهى نموذج الإجابة',
+  ].join('\n')), [
+    { questionNumber: '١', answerText: 'الذرة.' },
+    { questionNumber: '٢', answerText: 'المخلوط المتجانس (المحلول).' },
+    { questionNumber: '٣', answerText: 'تتحول الطاقة الكهربائية إلى طاقة ضوئية وحرارة.' },
+    { questionNumber: '٤', answerText: 'قوة الاحتكاك.' },
+    { questionNumber: '٥', answerText: 'عملية البناء الضوئي.' },
+  ]);
+});
