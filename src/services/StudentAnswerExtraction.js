@@ -178,6 +178,8 @@ export async function extractStudentAnswers({ extractedText, authoredQuestions, 
       failure = 'The model returned no answers for the authored questions.';
     } catch (error) {
       failure = error?.message || String(error);
+      // Kept in the runtime log as well: the fallback below is silent to the teacher.
+      console.error('[student-answer-extraction] model extraction failed:', failure);
     }
   }
 
@@ -195,6 +197,7 @@ export async function extractStudentAnswers({ extractedText, authoredQuestions, 
     answers: authored.map((entry) => {
       const row = byNumber.get(entry.normalized);
       if (!row) return unreadableRow(entry, 'The answer sheet text had no block for this question.');
+      const modelNote = failure ? `Model extraction failed (${failure.slice(0, 140)}).` : '';
       return {
         questionNumber: entry.number,
         questionText: entry.questionText || row.questionText,
@@ -202,8 +205,8 @@ export async function extractStudentAnswers({ extractedText, authoredQuestions, 
         answerStatus: row.answerUnreadable ? 'Unreadable' : 'Extracted',
         answerConfidence: row.answerUnreadable ? 0 : 0.5,
         extractionNote: row.answerUnreadable
-          ? 'Only the printed sheet was found here, with no readable student answer.'
-          : 'Read by the local pattern parser because the model extraction was unavailable.',
+          ? [modelNote, 'Only the printed sheet was found here, with no readable student answer.'].filter(Boolean).join(' ')
+          : [modelNote, 'Read by the local pattern parser.'].filter(Boolean).join(' '),
       };
     }),
   };
