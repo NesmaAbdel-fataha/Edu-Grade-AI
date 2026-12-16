@@ -10,58 +10,12 @@ import LearningOutcomeRepository from '../infrastructure/database/repositories/L
 import GradeRepository from '../infrastructure/database/repositories/GradeRepository.js';
 import { assertNewPublishedPaper } from './publishedPaperWorkflow.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
-import { normalizeDigits } from '../utils/questionNumber.js';
+import LLMProviderFactory from './llm/LLMProviderFactory.js';
+import { extractStudentAnswers } from './StudentAnswerExtraction.js';
+import { parseAuthoredQuestionAnswers } from '../utils/studentAnswerSegmentation.js';
 
-export function parseAuthoredQuestionAnswers(extractedText, authoredQuestions) {
-  const authoredNumbers = new Map();
-  for (const question of authoredQuestions) {
-    const raw = String(question.questionNumber).trim().replace(/^(?:question|q)[ \t]*/i, '');
-    if (!raw) continue;
-    const normalized = normalizeDigits(raw);
-    if (!authoredNumbers.has(normalized)) authoredNumbers.set(normalized, raw);
-  }
-  const questionNumbers = [...authoredNumbers.keys()].sort((left, right) => right.length - left.length);
-
-  if (!questionNumbers.length) return [];
-
-  const escapedNumbers = questionNumbers.map((number) => number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const markerPattern = new RegExp(
-    `^[ \\t]*(?:question[ \\t]*|q[ \\t]*)?(${escapedNumbers.join('|')})(?=[ \\t]*[.):]|[ \\t]+|$)[ \\t]*(?:[.):][ \\t]*)?`,
-    'gim'
-  );
-  // Digits are normalised one-for-one, so indices in the normalised text match the
-  // original and the source slices below stay exact. OCR often returns authored
-  // Arabic-Indic markers as 1 2 3, and handwriting may do the reverse.
-  const markers = [...normalizeDigits(extractedText).matchAll(markerPattern)];
-
-  return markers.map((marker, index) => {
-    const contentStart = marker.index + marker[0].length;
-    const contentEnd = markers[index + 1]?.index ?? extractedText.length;
-    const lines = extractedText.slice(contentStart, contentEnd).trim().split(/\r?\n/);
-    const nonEmptyLine = lines.findIndex((line) => line.trim());
-
-    const questionNumber = authoredNumbers.get(marker[1]) ?? marker[1];
-
-    if (nonEmptyLine === -1) {
-      return {
-        questionNumber,
-        questionText: '',
-        answerText: '',
-        sourceTextRange: `${contentStart}:${contentEnd}`,
-      };
-    }
-
-    const questionText = lines[nonEmptyLine].trim();
-    const answerText = lines.slice(nonEmptyLine + 1).join('\n').trim();
-
-    return {
-      questionNumber,
-      questionText,
-      answerText,
-      sourceTextRange: `${contentStart}:${contentEnd}`,
-    };
-  });
-}
+// Kept exported from here because this module owns student-answer segmentation.
+export { parseAuthoredQuestionAnswers };
 
 export class StructuredQuestionAnswerService {
   constructor() {
@@ -74,6 +28,19 @@ export class StructuredQuestionAnswerService {
     this.classes = new ClassRepository();
     this.outcomes = new LearningOutcomeRepository();
     this.grades = new GradeRepository();
+    this.llmProvider = null;
+  }
+
+  // The model reads the sheet; a provider that cannot be built only costs the
+  // fallback, so a configuration problem must not break segmentation outright.
+  answerExtractionProvider() {
+    if (this.llmProvider !== undefined) return this.llmProvider;
+    try {
+      this.llmProvider = LLMProviderFactory.getProvider();
+    } catch {
+      this.llmProvider = null;
+    }
+    return this.llmProvider;
   }
 
   assertId(id) {
@@ -133,7 +100,12 @@ export class StructuredQuestionAnswerService {
     if (await this.repo.findExistingQuestion(data.ocrExtraction, data.questionNumber)) {
       throw new ConflictError('An active question already exists');
     }
-    return this.repo.create({ ...data, answerText: data.answerText ?? '' });
+    const answerText = data.answerText ?? '';
+    return this.repo.create({
+      ...data,
+      answerText,
+      answerStatus: data.answerStatus ?? (answerText.trim() ? 'Extracted' : 'Unreadable'),
+    });
   }
 
   async get(id, user) {
@@ -160,7 +132,17 @@ export class StructuredQuestionAnswerService {
   async update(id, user, data) {
     const question = await this.get(id, user);
     await this.context(user, { ...question.toObject(), ...data }, { requireWritable: true });
-    return this.repo.update(id, data);
+    const changes = { ...data };
+    // A teacher who types the answer has reviewed it, so it stops being unreadable.
+    if (Object.prototype.hasOwnProperty.call(changes, 'answerText')) {
+      const answerText = String(changes.answerText ?? '').trim();
+      changes.answerStatus = answerText ? 'Extracted' : 'Unreadable';
+      changes.answerConfidence = answerText ? 1 : 0;
+      changes.extractionNote = answerText
+        ? ''
+        : 'No answer text has been entered for this question yet.';
+    }
+    return this.repo.update(id, changes);
   }
 
   async delete(id, user) {
@@ -194,14 +176,15 @@ export class StructuredQuestionAnswerService {
     const authoredQuestions = await this.assessmentQuestions.findByAssessmentId(paper.assessment, {
       limit: 10000,
     });
-    const parsedQuestions = parseAuthoredQuestionAnswers(extraction.extractedText, authoredQuestions);
-    if (!parsedQuestions.length) {
-      throw new BadRequestError('OCR text contains no authored question markers');
-    }
+    const extractionResult = await extractStudentAnswers({
+      extractedText: extraction.extractedText,
+      authoredQuestions,
+      provider: this.answerExtractionProvider(),
+    });
 
     const rows = [];
-    for (let index = 0; index < parsedQuestions.length; index += 1) {
-      const parsed = parsedQuestions[index];
+    for (let index = 0; index < extractionResult.answers.length; index += 1) {
+      const parsed = extractionResult.answers[index];
       rows.push(await this.create(user, {
         studentPaper: paper._id,
         assessment: paper.assessment,
@@ -209,8 +192,12 @@ export class StructuredQuestionAnswerService {
         ocrExtraction: extraction._id,
         questionNumber: parsed.questionNumber,
         questionOrder: index,
-        questionText: parsed.questionText,
+        questionText: parsed.questionText || `Question ${parsed.questionNumber}`,
         answerText: parsed.answerText,
+        answerStatus: parsed.answerStatus,
+        answerConfidence: parsed.answerConfidence,
+        extractionMethod: extractionResult.method,
+        extractionNote: parsed.extractionNote,
         pageStart: extraction.pages?.length === 1 ? extraction.pages[0].page : undefined,
         pageEnd: extraction.pages?.length === 1 ? extraction.pages[0].page : undefined,
         sourceTextRange: parsed.sourceTextRange,

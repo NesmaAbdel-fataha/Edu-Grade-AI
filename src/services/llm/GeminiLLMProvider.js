@@ -100,6 +100,69 @@ export class GeminiLLMProvider extends LLMProvider {
       clearTimeout(timer);
     }
   }
+
+  // Generic JSON completion for prompts that are not question evaluations, such as
+  // reading a student's answers out of one OCR extraction.
+  async complete({ systemPrompt = '', userPrompt = '', responseSchema = null, temperature = 0 } = {}) {
+    if (!this.apiKey) {
+      throw new LLMError(
+        'AUTHENTICATION_ERROR',
+        'LLM API key is not configured for GeminiLLMProvider.',
+        401
+      );
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const endpoint = `${this.baseURL}/models/${encodeURIComponent(this.model)}:generateContent`;
+
+    const payload = {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature,
+        responseMimeType: 'application/json',
+        ...(responseSchema && { responseSchema: sanitizeSchemaForGemini(responseSchema) }),
+      },
+    };
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw await LLMError.fromHttpResponse(response);
+      }
+
+      const data = await response.json();
+      const candidate = data?.candidates?.[0];
+      if (!candidate) {
+        throw new LLMError('MALFORMED_RESPONSE', 'Gemini provider returned no response candidates.');
+      }
+
+      if (candidate.finishReason === 'SAFETY') {
+        throw new LLMError('CONTENT_FILTER', 'Gemini request was blocked by safety content filters.');
+      }
+
+      const content = candidate.content?.parts?.map((part) => part.text || '').join('') || '';
+      if (!content) {
+        throw new LLMError('MALFORMED_RESPONSE', 'Gemini candidate contains no text parts.');
+      }
+
+      return LLMOutputValidator.parse(content);
+    } catch (error) {
+      throw LLMError.normalize(error, this.timeoutMs);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export default GeminiLLMProvider;

@@ -45,6 +45,16 @@ export function hasStudentAnswer(answerText) {
   return typeof answerText === 'string' && answerText.trim().length > 0;
 }
 
+// Segmentation flags an answer it could not read; a flagged answer is reviewed by the
+// teacher, never scored as if it were the student's response.
+export function isUnreadableStudentAnswer(answer) {
+  return answer?.answerStatus === 'Unreadable';
+}
+
+export function hasScorableStudentAnswer(answer) {
+  return hasStudentAnswer(answer?.answerText) && !isUnreadableStudentAnswer(answer);
+}
+
 export class EvaluationService {
   constructor(provider = LLMProviderFactory.getProvider()) {
     this.provider = provider;
@@ -66,6 +76,9 @@ export class EvaluationService {
   calculatePercentage(marks, maximum) { return Number(((marks / maximum) * 100).toFixed(2)); }
 
   assertStudentAnswer(answer) {
+    if (isUnreadableStudentAnswer(answer)) {
+      throw new BadRequestError('This answer is flagged unreadable. Review or type the student answer before evaluating it.');
+    }
     if (!hasStudentAnswer(answer.answerText)) {
       throw new BadRequestError('Student answer is blank; AI evaluation was skipped. Enter or extract the student response before evaluating.');
     }
@@ -98,6 +111,15 @@ export class EvaluationService {
       };
       try {
         const context = await this.getAnswerContext(user, answer._id);
+        if (isUnreadableStudentAnswer(context.answer)) {
+          results.push({
+            ...result,
+            status: 'skipped',
+            skipCode: 'UNREADABLE_STUDENT_ANSWER',
+            reason: 'Student answer is flagged unreadable and was not evaluated. Review or type the answer first.',
+          });
+          continue;
+        }
         if (!hasStudentAnswer(context.answer.answerText)) {
           results.push({
             ...result,

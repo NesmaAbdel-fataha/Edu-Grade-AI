@@ -211,7 +211,8 @@ test('segmentation obtains valid question numbers from the paper assessment', as
   const result = await service.segment('paper', { role: 'admin' });
 
   assert.equal(result.length, 2);
-  assert.deepEqual(created.map((question) => question.questionNumber), ['1', '2']);
+  // The segmented row carries the authored question number so it matches the assessment.
+  assert.deepEqual(created.map((question) => question.questionNumber), ['Q1', 'Q2']);
   assert.match(created[1].answerText, /347 \+ 286 = 633/);
 });
 
@@ -241,7 +242,7 @@ test('student-answer segmentation retains its authored-question requirement', as
 
   await assert.rejects(
     service.segment('paper', { role: 'admin' }),
-    /OCR text contains no authored question markers/
+    /Authored assessment questions are required before segmenting student answers/
   );
 });
 
@@ -299,4 +300,64 @@ test('Published assessment answer structuring is scoped to a new, ungraded paper
     student: paper.student,
     ocrExtraction: extraction._id,
   });
+});
+
+test('segmentation stores the model-read answers with their review status', async () => {
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  const created = [];
+  service.llmProvider = {
+    name: 'fake-llm',
+    model: 'fake-1',
+    complete: async () => ({
+      answers: [
+        { questionNumber: '1', answerText: 'الذرة', status: 'extracted', confidence: 0.9 },
+        { questionNumber: '2', answerText: '', status: 'unreadable', confidence: 0, note: 'Handwriting is illegible.' },
+      ],
+    }),
+  };
+  Object.assign(service, {
+    assertId: () => {},
+    papers: {
+      findById: async () => ({ _id: 'paper', assessment: 'assessment', student: 'student' }),
+    },
+    ocr: {
+      findByStudentPaperId: async () => [{
+        _id: 'extraction',
+        status: 'Completed',
+        extractedText: '(1) What is the smallest part?\nالذرة\n(2) What is a mixture?\n',
+      }],
+    },
+    context: async () => {},
+    repo: { findByOCRExtractionId: async () => [] },
+    assessmentQuestions: { findByAssessmentId: async () => authoredQuestions },
+    create: async (_user, data) => { created.push(data); return data; },
+  });
+
+  const rows = await service.segment('paper', { role: 'admin' });
+
+  assert.equal(rows.length, 2);
+  assert.deepEqual(created.map((row) => row.answerStatus), ['Extracted', 'Unreadable']);
+  assert.deepEqual(created.map((row) => row.extractionMethod), ['ai', 'ai']);
+  assert.equal(created[0].answerText, 'الذرة');
+  assert.equal(created[0].answerConfidence, 0.9);
+  assert.equal(created[1].answerText, '');
+  assert.equal(created[1].extractionNote, 'Handwriting is illegible.');
+});
+
+test('a teacher who types the answer clears the unreadable flag', async () => {
+  const existing = { answerText: '', answerStatus: 'Unreadable', toObject: () => ({ answerText: '', answerStatus: 'Unreadable' }) };
+  let updatePayload;
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  Object.assign(service, {
+    get: async () => existing,
+    context: async () => {},
+    repo: { update: async (_id, data) => { updatePayload = data; return data; } },
+  });
+
+  await service.update('question-id', { role: 'admin' }, { answerText: 'الذرة' });
+  assert.equal(updatePayload.answerStatus, 'Extracted');
+  assert.equal(updatePayload.answerConfidence, 1);
+
+  await service.update('question-id', { role: 'admin' }, { answerText: '   ' });
+  assert.equal(updatePayload.answerStatus, 'Unreadable');
 });

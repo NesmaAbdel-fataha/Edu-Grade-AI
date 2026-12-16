@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EvaluationService as EvaluationServiceClass, hasStudentAnswer, matchAuthoredQuestionsToAnswers } from './EvaluationService.js';
+import { EvaluationService as EvaluationServiceClass, hasScorableStudentAnswer, hasStudentAnswer, matchAuthoredQuestionsToAnswers } from './EvaluationService.js';
 import { ConflictError } from '../core/errors/AppError.js';
 import gradeService from './GradeService.js';
 import outcomeResultService from './StudentLearningOutcomeResultService.js';
@@ -637,4 +637,46 @@ test('evaluation provider input reads the canonical authored expected answer', (
     outcome: { code: 'LO1', title: 'Forces' },
   });
   assert.equal(input.expectedAnswer, 'Approved official answer');
+});
+
+test('an answer flagged unreadable is skipped instead of being scored', async () => {
+  const answer = { _id: answerId(42), questionNumber: 'Q1', answerText: '', answerStatus: 'Unreadable' };
+  const service = createBatchService([answer]);
+  let evaluationLookupCount = 0;
+  service.evaluations.findCurrentByStructuredQuestionAnswerId = async () => {
+    evaluationLookupCount += 1;
+    return null;
+  };
+
+  const result = await service.evaluateAllForStudentPaper(
+    { id: '64b000000000000000000003' },
+    paperId
+  );
+
+  assert.deepEqual(result.summary, { total: 1, evaluated: 0, skipped: 1, failed: 0 });
+  assert.equal(result.results[0].skipCode, 'UNREADABLE_STUDENT_ANSWER');
+  assert.equal(evaluationLookupCount, 0);
+  assert.equal(hasScorableStudentAnswer(answer), false);
+});
+
+test('an answer flagged unreadable cannot be evaluated even when text is present', async () => {
+  const answer = { _id: answerId(43), answerText: '(٢ درجة)', answerStatus: 'Unreadable' };
+  const service = Object.create(EvaluationServiceClass.prototype);
+  let evaluationWrites = 0;
+  service.getAnswerContext = async () => ({
+    answer,
+    paper: { _id: paperId },
+    assessment: { _id: assessmentId },
+  });
+  service.assertEvaluationWorkflow = async () => {};
+  service.evaluations = {
+    findCurrentByStructuredQuestionAnswerId: async () => null,
+    update: async () => { evaluationWrites += 1; },
+    getHighestAttempt: async () => 0,
+  };
+
+  await assert.rejects(service.requestEvaluation({}, answer._id), /flagged unreadable/);
+  assert.equal(evaluationWrites, 0);
+  assert.equal(hasStudentAnswer(answer.answerText), true);
+  assert.equal(hasScorableStudentAnswer(answer), false);
 });

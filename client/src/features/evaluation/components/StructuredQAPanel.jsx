@@ -243,6 +243,19 @@ export default function StructuredQAPanel({
                           <h4 className="text-sm font-bold text-slate-800 line-clamp-1" data-user-content>
                             {q.questionText || `Question ${q.questionNumber || idx + 1}`}
                           </h4>
+                          {q.answerStatus === 'Unreadable' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                              <AlertCircle className="w-3 h-3" />
+                              Needs review - unreadable
+                            </span>
+                          ) : (
+                            typeof q.answerConfidence === 'number' && q.answerConfidence < 0.5 && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                                <HelpCircle className="w-3 h-3" />
+                                Low confidence - check the text
+                              </span>
+                            )
+                          )}
                         </div>
 
                         <Button
@@ -267,7 +280,10 @@ export default function StructuredQAPanel({
                             <span data-user-content>{q.answerText}</span>
                           ) : (
                             <span className="text-slate-400 italic">
-                              No handwritten answer text detected for this question.
+                              {q.answerStatus === 'Unreadable'
+                                ? q.extractionNote ||
+                                  'No readable student answer was found for this question. Review the sheet or type the answer.'
+                                : 'No handwritten answer text detected for this question.'}
                             </span>
                           )}
                         </div>

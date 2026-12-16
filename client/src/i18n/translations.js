@@ -1,5 +1,8 @@
 export const translations = {
   en: {
+    'Needs review - unreadable': 'Needs review - unreadable',
+    'Low confidence - check the text': 'Low confidence - check the text',
+    'No readable student answer was found for this question. Review the sheet or type the answer.': 'No readable student answer was found for this question. Review the sheet or type the answer.',
     'Language': 'Language',
     'Open sidebar': 'Open sidebar',
     'Close sidebar': 'Close sidebar',
@@ -753,6 +756,9 @@ export const translations = {
     'Dark mode': 'Dark mode',
   },
   ar: {
+    'Needs review - unreadable': 'تحتاج مراجعة - غير مقروءة',
+    'Low confidence - check the text': 'ثقة منخفضة - راجع النص',
+    'No readable student answer was found for this question. Review the sheet or type the answer.': 'لم يتم العثور على إجابة مقروءة للطالب في هذا السؤال. راجع الورقة أو اكتب الإجابة.',
     'Language': 'اللغة',
     'Open sidebar': 'فتح القائمة الجانبية',
     'Close sidebar': 'إغلاق القائمة الجانبية',

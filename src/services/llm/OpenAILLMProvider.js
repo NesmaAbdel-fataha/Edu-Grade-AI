@@ -75,6 +75,67 @@ export class OpenAILLMProvider extends LLMProvider {
       clearTimeout(timer);
     }
   }
+
+  // Generic JSON completion for prompts that are not question evaluations, such as
+  // reading a student's answers out of one OCR extraction.
+  async complete({ systemPrompt = '', userPrompt = '', responseSchema = null, temperature = 0 } = {}) {
+    if (!this.apiKey) {
+      throw new LLMError(
+        'AUTHENTICATION_ERROR',
+        'LLM API key is not configured for OpenAILLMProvider.',
+        401
+      );
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    const payload = {
+      model: this.model,
+      temperature,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      ...(responseSchema && {
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'structured_output', strict: true, schema: responseSchema },
+        },
+      }),
+    };
+
+    try {
+      const response = await fetch(`${this.baseURL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw await LLMError.fromHttpResponse(response);
+      }
+
+      const data = await response.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) {
+        throw new LLMError(
+          'MALFORMED_RESPONSE',
+          'LLM provider returned empty response choices.'
+        );
+      }
+
+      return LLMOutputValidator.parse(content);
+    } catch (error) {
+      throw LLMError.normalize(error, this.timeoutMs);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export default OpenAILLMProvider;
