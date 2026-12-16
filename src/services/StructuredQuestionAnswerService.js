@@ -28,17 +28,17 @@ export class StructuredQuestionAnswerService {
     this.classes = new ClassRepository();
     this.outcomes = new LearningOutcomeRepository();
     this.grades = new GradeRepository();
-    this.llmProvider = null;
   }
 
   // The model reads the sheet; a provider that cannot be built only costs the
   // fallback, so a configuration problem must not break segmentation outright.
   answerExtractionProvider() {
-    if (this.llmProvider !== undefined) return this.llmProvider;
-    try {
-      this.llmProvider = LLMProviderFactory.getProvider();
-    } catch {
-      this.llmProvider = null;
+    if (this.llmProvider === undefined) {
+      try {
+        this.llmProvider = LLMProviderFactory.getProvider();
+      } catch {
+        this.llmProvider = null;
+      }
     }
     return this.llmProvider;
   }
