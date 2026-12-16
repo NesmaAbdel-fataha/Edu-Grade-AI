@@ -1,8 +1,6 @@
 import assessmentService from '../../../services/AssessmentService.js';
 import assessmentExamPaperService from '../../../services/AssessmentExamPaperService.js';
-import { unlink } from 'node:fs/promises';
-import path from 'node:path';
-import { EXAM_PAPERS_DIR } from '../middlewares/assessmentExamPaperUpload.js';
+import storageService from '../../../services/storage/StorageService.js';
 
 export class AssessmentController {
   async uploadExamPaper(req, res, next) {
@@ -10,11 +8,13 @@ export class AssessmentController {
       const examPaper = await assessmentExamPaperService.upload(req.params.id, req.user, req.file);
       res.status(201).json({ status: 'success', data: { examPaper } });
     } catch (error) {
-      if (req.file?.path) {
+      // The bytes live in storage on a serverless deployment, so a local unlink
+      // cannot clean up and its failure must never hide the real error.
+      if (req.file?.filename) {
         try {
-          await unlink(req.file.path);
+          await storageService.deleteExamPaper(req.file.filename);
         } catch (cleanupError) {
-          return next(cleanupError);
+          // keep the original error
         }
       }
       next(error);
@@ -37,9 +37,13 @@ export class AssessmentController {
         req.params.examPaperId,
         req.user
       );
-      res.download(path.join(EXAM_PAPERS_DIR, examPaper.fileName), examPaper.originalName, (error) => {
-        if (error) next(error);
-      });
+      const bytes = await storageService.readExamPaper(examPaper.fileName);
+      res.setHeader('Content-Type', examPaper.mimeType || 'application/octet-stream');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(examPaper.originalName || examPaper.fileName)}`
+      );
+      res.send(bytes);
     } catch (error) {
       next(error);
     }
