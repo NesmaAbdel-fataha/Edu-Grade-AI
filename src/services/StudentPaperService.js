@@ -4,6 +4,7 @@ import AssessmentRepository from '../infrastructure/database/repositories/Assess
 import ClassRepository from '../infrastructure/database/repositories/ClassRepository.js';
 import OCRExtractionRepository from '../infrastructure/database/repositories/OCRExtractionRepository.js';
 import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from '../core/errors/AppError.js';
+import storageService from './storage/StorageService.js';
 
 export class StudentPaperService {
   constructor() {
@@ -12,21 +13,10 @@ export class StudentPaperService {
     this.assessmentRepository = new AssessmentRepository();
     this.classRepository = new ClassRepository();
     this.ocrExtractionRepository = new OCRExtractionRepository();
+    this.storage = storageService;
   }
 
-  /**
-   * Submit/create a student paper.
-   * @param {object} user - Authenticated user context
-   * @param {object} paperData - student, assessment, uploadedImages
-   * @returns {Promise<object>} Created paper
-   */
-  async createPaper(user, paperData) {
-    const { student: studentId, assessment: assessmentId, uploadedImages = [] } = paperData;
-
-    if (!uploadedImages.length) {
-      throw new BadRequestError('At least one student paper image is required');
-    }
-
+  async validateSubmissionContext(user, studentId, assessmentId) {
     // 1. Verify assessment exists
     const assessment = await this.assessmentRepository.findById(assessmentId);
     if (!assessment) {
@@ -62,6 +52,27 @@ export class StudentPaperService {
       throw new ConflictError('Student has already submitted a paper for this assessment');
     }
 
+    return { assessment, student, classObj };
+  }
+
+  /**
+   * Submit/create a student paper.
+   * @param {object} user - Authenticated user context
+   * @param {object} paperData - student, assessment, uploadedImages
+   * @returns {Promise<object>} Created paper
+   */
+  async createPaper(user, paperData) {
+    const { student: studentId, assessment: assessmentId, uploadedImages = [] } = paperData;
+
+    if (!uploadedImages.length) {
+      throw new BadRequestError('At least one student paper image is required');
+    }
+    if (uploadedImages.length > 5) {
+      throw new BadRequestError('A student paper cannot exceed 5 images.');
+    }
+
+    await this.validateSubmissionContext(user, studentId, assessmentId);
+
     return await this.studentPaperRepository.create({
       student: studentId,
       assessment: assessmentId,
@@ -92,6 +103,28 @@ export class StudentPaperService {
     }
 
     return paper;
+  }
+
+  /**
+   * Retrieve a student paper image buffer with permission verification.
+   */
+  async getImageFile(id, imageIndex, user) {
+    const paper = await this.getPaperById(id, user);
+    const index = parseInt(imageIndex, 10);
+    if (isNaN(index) || index < 0 || index >= (paper.uploadedImages || []).length) {
+      throw new NotFoundError('Image not found for this student paper');
+    }
+    const key = paper.uploadedImages[index];
+    const buffer = await this.storage.read(key);
+    const ext = (key.match(/\.[0-9a-z]+$/i)?.[0] || '.png').toLowerCase();
+    const mimeTypes = {
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.webp': 'image/webp',
+    };
+    const mimeType = mimeTypes[ext] || 'image/png';
+    return { buffer, mimeType, key };
   }
 
   /**

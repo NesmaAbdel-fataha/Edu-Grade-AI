@@ -27,6 +27,10 @@ const environmentSchema = z.object({
   OCR_MODEL: z.string().default('gemini-2.5-flash-lite'),
   OCR_TIMEOUT_MS: z.coerce.number().default(60000),
   OCR_BASE_URL: z.string().url().optional(),
+  FILE_STORAGE_PROVIDER: z.enum(['local', 'supabase']).default('local'),
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().trim().optional(),
+  SUPABASE_BUCKET: z.string().default('edugrade-private'),
 });
 
 const parsedEnv = environmentSchema.safeParse(process.env);

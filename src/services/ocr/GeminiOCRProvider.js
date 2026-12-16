@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import OCRProvider from './OCRProvider.js';
 import env from '../../config/environment.js';
+import storageService from '../storage/StorageService.js';
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const TRANSCRIPTION_PROMPT = [
@@ -54,6 +55,7 @@ export class GeminiOCRProvider extends OCRProvider {
     this.uploadDirectory =
       options.uploadDirectory || path.join(process.cwd(), 'uploads', 'papers');
     this.fetchImpl = options.fetchImpl || fetch;
+    this.storage = options.storage || storageService;
   }
 
   async extract(imageUrls) {
@@ -73,7 +75,7 @@ export class GeminiOCRProvider extends OCRProvider {
     let usageMetadata;
 
     for (let index = 0; index < imageUrls.length; index += 1) {
-      const { bytes, mimeType } = await this.readLocalImage(imageUrls[index]);
+      const { bytes, mimeType } = await this.readImage(imageUrls[index]);
       mimeTypes.push(mimeType);
       const result = await this.transcribeImage(bytes, mimeType);
       pages.push({ page: index + 1, text: result.text });
@@ -97,7 +99,7 @@ export class GeminiOCRProvider extends OCRProvider {
     };
   }
 
-  async extractDocument({ filePath, mimeType, purpose = 'exam-paper' }) {
+  async extractDocument({ filePath, storageKey, buffer, mimeType, purpose = 'exam-paper' } = {}) {
     if (!this.apiKey) {
       throw new OCRProviderError(
         'CONFIGURATION_ERROR',
@@ -110,14 +112,32 @@ export class GeminiOCRProvider extends OCRProvider {
     }
 
     let bytes;
-    try {
-      bytes = await readFile(filePath);
-    } catch (error) {
-      if (error.code === 'ENOENT' || error.code === 'EACCES') {
+    if (Buffer.isBuffer(buffer)) {
+      bytes = buffer;
+    } else if (storageKey) {
+      try {
+        bytes = await this.storage.read(storageKey);
+      } catch (storageErr) {
         throw new OCRProviderError('DOCUMENT_READ_FAILURE', 'The stored exam paper could not be read.', 500);
       }
-      throw error;
+    } else if (filePath) {
+      try {
+        bytes = await readFile(filePath);
+      } catch (error) {
+        try {
+          const folder = purpose === 'answer-key' ? 'assessment-answer-keys' : 'assessment-exams';
+          bytes = await this.storage.read(folder, path.basename(filePath));
+        } catch {
+          if (error.code === 'ENOENT' || error.code === 'EACCES') {
+            throw new OCRProviderError('DOCUMENT_READ_FAILURE', 'The stored exam paper could not be read.', 500);
+          }
+          throw error;
+        }
+      }
+    } else {
+      throw new OCRProviderError('DOCUMENT_READ_FAILURE', 'The stored exam paper could not be read.', 500);
     }
+
     if (!bytes.length) throw new OCRProviderError('EMPTY_DOCUMENT', 'The uploaded exam paper is empty.', 400);
 
     const prompt = purpose === 'answer-key' ? ANSWER_KEY_PROMPT : EXAM_PAPER_PROMPT;
@@ -134,6 +154,55 @@ export class GeminiOCRProvider extends OCRProvider {
         ...(result.usageMetadata && { usageMetadata: result.usageMetadata }),
       },
     };
+  }
+
+  async readImage(imageInput) {
+    if (!imageInput) {
+      throw new OCRProviderError('INVALID_INPUT', 'At least one uploaded image is required for OCR.', 400);
+    }
+
+    if (Buffer.isBuffer(imageInput.bytes || imageInput.buffer)) {
+      return {
+        bytes: imageInput.bytes || imageInput.buffer,
+        mimeType: imageInput.mimeType || 'image/png',
+      };
+    }
+
+    if (typeof imageInput !== 'string') {
+      throw new OCRProviderError('INVALID_INPUT', 'Uploaded image identifier is invalid.', 400);
+    }
+
+    // Full URL handling (strict local uploads directory or signed/remote URL)
+    if (/^https?:\/\//i.test(imageInput)) {
+      return this.readLocalImage(imageInput);
+    }
+
+    const ext = path.extname(imageInput).toLowerCase();
+    const mimeType = MIME_TYPES[ext];
+    if (!mimeType) {
+      throw new OCRProviderError('UNSUPPORTED_IMAGE_TYPE', 'Uploaded image type is not supported for OCR.', 400);
+    }
+
+    // Try reading via storage abstraction
+    try {
+      const bytes = await this.storage.read(imageInput);
+      if (!bytes || bytes.length === 0) {
+        throw new OCRProviderError('EMPTY_IMAGE', 'Uploaded student paper image is empty.', 400);
+      }
+      return { bytes, mimeType };
+    } catch (storageErr) {
+      if (storageErr instanceof OCRProviderError) throw storageErr;
+      const localPath = path.resolve(this.uploadDirectory, path.basename(imageInput));
+      try {
+        const bytes = await readFile(localPath);
+        if (!bytes || bytes.length === 0) {
+          throw new OCRProviderError('EMPTY_IMAGE', 'Uploaded student paper image is empty.', 400);
+        }
+        return { bytes, mimeType };
+      } catch (fileErr) {
+        throw new OCRProviderError('IMAGE_READ_FAILURE', 'The stored student paper image could not be read.', 500);
+      }
+    }
   }
 
   async readLocalImage(imageUrl) {
