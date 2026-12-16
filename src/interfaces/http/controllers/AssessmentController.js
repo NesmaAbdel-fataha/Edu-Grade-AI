@@ -21,6 +21,32 @@ export class AssessmentController {
     }
   }
 
+  async getExamPaperDirectUploadUrl(req, res, next) {
+    try {
+      const result = await assessmentExamPaperService.getDirectUploadUrl(
+        req.params.id,
+        req.user,
+        req.body
+      );
+      res.status(200).json({ status: 'success', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmExamPaperDirectUpload(req, res, next) {
+    try {
+      const examPaper = await assessmentExamPaperService.confirmDirectUpload(
+        req.params.id,
+        req.user,
+        req.body
+      );
+      res.status(201).json({ status: 'success', data: { examPaper } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getLatestExamPaper(req, res, next) {
     try {
       const examPaper = await assessmentExamPaperService.getLatest(req.params.id, req.user);

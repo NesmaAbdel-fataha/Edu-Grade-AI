@@ -20,6 +20,32 @@ export class AssessmentAnswerKeyController {
     }
   }
 
+  async getDirectUploadUrl(req, res, next) {
+    try {
+      const result = await service.getDirectUploadUrl(
+        req.params.id,
+        req.user,
+        req.body
+      );
+      res.status(200).json({ status: 'success', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmDirectUpload(req, res, next) {
+    try {
+      const answerKey = await service.confirmDirectUpload(
+        req.params.id,
+        req.user,
+        req.body
+      );
+      res.status(201).json({ status: 'success', data: { answerKey } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getLatest(req, res, next) {
     try {
       const answerKey = await service.getLatest(req.params.id, req.user);

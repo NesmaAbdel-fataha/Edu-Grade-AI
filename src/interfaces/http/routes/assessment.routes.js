@@ -23,6 +23,11 @@ router.delete('/:id', assessmentController.delete);
 router.post('/:id/publish', assessmentController.publish);
 router.post('/:id/close', assessmentController.close);
 
+// Direct-to-storage upload: the browser PUTs the file to a signed URL, then confirms.
+// Kept alongside the multipart route because clients cached before the port still
+// call this path, and it is the only way past the serverless request-body limit.
+router.post('/:id/exam-papers/direct-upload-url', assessmentController.getExamPaperDirectUploadUrl);
+router.post('/:id/exam-papers/confirm-direct-upload', assessmentController.confirmExamPaperDirectUpload);
 router.post('/:id/exam-papers', uploadAssessmentExamPaper, assessmentController.uploadExamPaper);
 router.get('/:id/exam-papers/latest', assessmentController.getLatestExamPaper);
 router.get('/:id/exam-papers/:examPaperId/file', assessmentController.downloadExamPaper);
@@ -35,6 +40,8 @@ router.put(
 );
 router.post('/:id/exam-papers/:examPaperId/confirm', assessmentController.confirmExamPaperQuestions);
 
+router.post('/:id/answer-keys/direct-upload-url', answerKeyController.getDirectUploadUrl);
+router.post('/:id/answer-keys/confirm-direct-upload', answerKeyController.confirmDirectUpload);
 router.post('/:id/answer-keys', uploadAssessmentAnswerKey, answerKeyController.upload);
 router.get('/:id/answer-keys/latest', answerKeyController.getLatest);
 router.get('/:id/answer-keys/:answerKeyId/file', answerKeyController.download);
