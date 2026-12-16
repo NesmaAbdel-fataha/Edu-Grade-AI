@@ -263,6 +263,7 @@ export class AssessmentExamPaperService {
     }
 
     await this.examPapers.update(examPaper._id, { status: 'Processing', error: undefined });
+    let extractedText;
     try {
       const filePath = path.join(this.storageDirectory, examPaper.fileName);
       const result = await this.provider.extractDocument({
@@ -271,6 +272,7 @@ export class AssessmentExamPaperService {
         mimeType: examPaper.mimeType,
         purpose: 'exam-paper',
       });
+      extractedText = result.extractedText;
       const questions = extractExamQuestions(result.extractedText);
       if (!questions.length) {
         throw new BadRequestError('OCR found no readable numbered questions. Check the document and retry with a clearer scan.');
@@ -285,6 +287,9 @@ export class AssessmentExamPaperService {
     } catch (error) {
       await this.examPapers.update(examPaper._id, {
         status: 'Failed',
+        // Keep whatever the provider read even when nothing parsed, so the upload can be
+        // inspected without another provider call.
+        ...(extractedText ? { extractedText } : {}),
         error: error.message || 'OCR failed. Please retry.',
       });
       if (error instanceof AppError) throw error;

@@ -301,6 +301,7 @@ test('OCR fails clearly when no readable numbered questions are found', async ()
   });
   await assert.rejects(service.processOCR(assessmentId, examPaperId, teacher), /no readable numbered questions/i);
   assert.equal(paper.status, 'Failed');
+  assert.equal(paper.extractedText, '[unreadable]');
 });
 
 test('question editing validates IDs and duplicate numbers/orders while retaining teacher edits', async () => {
