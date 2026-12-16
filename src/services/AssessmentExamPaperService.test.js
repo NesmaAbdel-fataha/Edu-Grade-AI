@@ -456,3 +456,76 @@ test('assessments without exam-paper drafts retain the existing correction trans
     updatedAssessment
   );
 });
+
+test('confirmDirectUpload rejects oversized downloaded buffer despite smaller client-reported size', async () => {
+  // Create an oversized PDF buffer (20MB + 10 bytes) starting with valid %PDF- header
+  const oversizedPdfBuffer = Buffer.alloc(20 * 1024 * 1024 + 10);
+  oversizedPdfBuffer.write('%PDF-1.7');
+
+  const mockStorage = {
+    readExamPaper: async () => oversizedPdfBuffer,
+  };
+  const { service } = createService();
+  service.storage = mockStorage;
+
+  await assert.rejects(
+    service.confirmDirectUpload(assessmentId, teacher, {
+      fileName: '123e4567-e89b-12d3-a456-426614174000.pdf',
+      originalName: 'test.pdf',
+      mimeType: 'application/pdf',
+      fileSize: 100, // client claims 100 bytes
+    }),
+    /cannot exceed 20MB/i
+  );
+});
+
+test('confirmDirectUpload rejects mismatched signature on downloaded buffer', async () => {
+  // Downloaded buffer is a PNG, but client declared application/pdf
+  const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+  const mockStorage = {
+    readExamPaper: async () => pngBuffer,
+  };
+  const { service } = createService();
+  service.storage = mockStorage;
+
+  await assert.rejects(
+    service.confirmDirectUpload(assessmentId, teacher, {
+      fileName: '123e4567-e89b-12d3-a456-426614174000.pdf',
+      originalName: 'test.pdf',
+      mimeType: 'application/pdf',
+      fileSize: 100,
+    }),
+    /content does not match/i
+  );
+});
+
+test('confirmDirectUpload succeeds with valid buffer and records actual buffer length', async () => {
+  const validBuffer = Buffer.from('%PDF-1.7 valid exam content here');
+
+  const mockStorage = {
+    readExamPaper: async () => validBuffer,
+  };
+  const { service } = createService();
+  service.storage = mockStorage;
+
+  const result = await service.confirmDirectUpload(assessmentId, teacher, {
+    fileName: '123e4567-e89b-12d3-a456-426614174000.pdf',
+    originalName: 'test.pdf',
+    mimeType: 'application/pdf',
+    fileSize: 50,
+  });
+
+  assert.equal(result.fileSize, validBuffer.length);
+  assert.equal(result.status, 'Uploaded');
+});
+
+test('getPaper rejects unauthorized user requesting exam paper', async () => {
+  const { service } = createService();
+  const unauthorizedUser = { id: '507f1f77bcf86cd799439099', role: 'teacher' };
+
+  await assert.rejects(
+    service.getPaper(assessmentId, examPaperId, unauthorizedUser),
+    /do not have permission/i
+  );
+});

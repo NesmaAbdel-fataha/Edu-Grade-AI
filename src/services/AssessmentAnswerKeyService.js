@@ -1,11 +1,14 @@
 import mongoose from 'mongoose';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { ANSWER_KEYS_DIR } from '../interfaces/http/middlewares/assessmentAnswerKeyUpload.js';
 import AssessmentAnswerKeyRepository from '../infrastructure/database/repositories/AssessmentAnswerKeyRepository.js';
 import AssessmentRepository from '../infrastructure/database/repositories/AssessmentRepository.js';
 import AssessmentQuestionRepository from '../infrastructure/database/repositories/AssessmentQuestionRepository.js';
 import ClassRepository from '../infrastructure/database/repositories/ClassRepository.js';
 import OCRProviderFactory from './ocr/OCRProviderFactory.js';
+import storageService from './storage/StorageService.js';
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
 import { normalizeQuestionNumber } from '../utils/questionNumber.js';
 import { validateExamPaperFileMetadata, validateExamPaperFileSignature } from '../utils/examPaperFile.js';
@@ -52,6 +55,7 @@ export class AssessmentAnswerKeyService {
     questions = new AssessmentQuestionRepository(),
     classes = new ClassRepository(),
     provider = OCRProviderFactory.getProvider(),
+    storage = storageService,
     storageDirectory = ANSWER_KEYS_DIR,
     connection = mongoose.connection,
   } = {}) {
@@ -60,6 +64,7 @@ export class AssessmentAnswerKeyService {
     this.questions = questions;
     this.classes = classes;
     this.provider = provider;
+    this.storage = storage;
     this.storageDirectory = storageDirectory;
     this.connection = connection;
   }
@@ -93,9 +98,24 @@ export class AssessmentAnswerKeyService {
       throw new BadRequestError('Uploaded answer-key file is invalid.');
     }
     validateExamPaperFileMetadata(file);
-    await validateExamPaperFileSignature(file.path, file.mimetype);
+    await validateExamPaperFileSignature(file.buffer || file.path, file.mimetype);
     const originalName = path.basename(file.originalname).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255);
     if (!originalName) throw new BadRequestError('Original answer-key filename is invalid.');
+
+    if (file.buffer) {
+      await this.storage.uploadAnswerKey({
+        fileName: file.filename,
+        buffer: file.buffer,
+        mimeType: file.mimetype,
+      });
+    } else if (file.path && this.storage.isCloud) {
+      const bytes = await readFile(file.path);
+      await this.storage.uploadAnswerKey({
+        fileName: file.filename,
+        buffer: bytes,
+        mimeType: file.mimetype,
+      });
+    }
 
     return this.answerKeys.create({
       assessment: assessment._id,
@@ -104,6 +124,71 @@ export class AssessmentAnswerKeyService {
       fileName: file.filename,
       mimeType: file.mimetype,
       fileSize: file.size,
+      status: 'Uploaded',
+    });
+  }
+
+  async getDirectUploadUrl(assessmentId, user, { originalname, mimetype, size } = {}) {
+    const assessment = await this.assessmentContext(assessmentId, user);
+    this.assertAssessmentAllowsAnswerKey(assessment);
+    validateExamPaperFileMetadata({ originalname, mimetype, size });
+    if (!this.storage.isCloud) {
+      return { directUpload: false };
+    }
+    const ext = path.extname(originalname).toLowerCase();
+    const fileName = `${randomUUID()}${ext}`;
+    const signed = await this.storage.createSignedUploadUrl({
+      folder: 'assessment-answer-keys',
+      fileName,
+      mimeType: mimetype,
+      expiresIn: 900,
+    });
+    return {
+      directUpload: true,
+      uploadUrl: signed.uploadUrl,
+      token: signed.token,
+      fileName,
+      originalName: originalname,
+      mimeType: mimetype,
+      fileSize: size,
+    };
+  }
+
+  async confirmDirectUpload(assessmentId, user, { fileName, originalName, mimeType, fileSize } = {}) {
+    const assessment = await this.assessmentContext(assessmentId, user);
+    this.assertAssessmentAllowsAnswerKey(assessment);
+    if (!fileName || !STORED_FILENAME_PATTERN.test(fileName)) {
+      throw new BadRequestError('Uploaded answer-key file is invalid.');
+    }
+    validateExamPaperFileMetadata({ originalname: originalName, mimetype: mimeType, size: fileSize });
+
+    const buffer = await this.storage.readAnswerKey(fileName);
+    if (!buffer || buffer.length === 0) {
+      throw new BadRequestError('Answer key file cannot be empty.');
+    }
+    validateExamPaperFileMetadata({ originalname: originalName, mimetype: mimeType, size: buffer.length });
+    await validateExamPaperFileSignature(buffer, mimeType);
+
+    const cleanOriginalName = path.basename(originalName || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255);
+    if (!cleanOriginalName) {
+      throw new BadRequestError('Original answer key filename is invalid.');
+    }
+
+    const fileExt = path.extname(fileName).toLowerCase();
+    const origExt = path.extname(cleanOriginalName).toLowerCase();
+    const normFileExt = fileExt === '.jpeg' ? '.jpg' : fileExt;
+    const normOrigExt = origExt === '.jpeg' ? '.jpg' : origExt;
+    if (normFileExt !== normOrigExt) {
+      throw new BadRequestError('Stored filename extension does not match original file extension.');
+    }
+
+    return this.answerKeys.create({
+      assessment: assessment._id,
+      uploadedBy: user.id,
+      originalName: cleanOriginalName,
+      fileName,
+      mimeType,
+      fileSize: buffer.length,
       status: 'Uploaded',
     });
   }
@@ -136,6 +221,7 @@ export class AssessmentAnswerKeyService {
     try {
       const result = await this.provider.extractDocument({
         filePath: path.join(this.storageDirectory, answerKey.fileName),
+        storageKey: `assessment-answer-keys/${answerKey.fileName}`,
         mimeType: answerKey.mimeType,
         purpose: 'answer-key',
       });

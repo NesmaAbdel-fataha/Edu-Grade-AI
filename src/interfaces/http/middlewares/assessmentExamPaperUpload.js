@@ -4,32 +4,14 @@ import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { BadRequestError } from '../../../core/errors/AppError.js';
 import { validateExamPaperFileMetadata, validateExamPaperFileSignature } from '../../../utils/examPaperFile.js';
+import storageService from '../../../services/storage/StorageService.js';
 
 export const EXAM_PAPERS_DIR = path.join(process.cwd(), 'storage', 'assessment-exams');
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, callback) => {
-    try {
-      fs.mkdirSync(EXAM_PAPERS_DIR, { recursive: true });
-      callback(null, EXAM_PAPERS_DIR);
-    } catch (error) {
-      callback(error);
-    }
-  },
-  filename: (req, file, callback) => {
-    try {
-      validateExamPaperFileMetadata({ ...file, size: 1 });
-      callback(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
-    } catch (error) {
-      callback(error);
-    }
-  },
-});
-
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, callback) => {
+  fileFilter: (_req, file, callback) => {
     try {
       validateExamPaperFileMetadata({ ...file, size: 1 });
       callback(null, true);
@@ -46,14 +28,21 @@ export function uploadAssessmentExamPaper(req, res, next) {
 
     try {
       validateExamPaperFileMetadata(req.file);
-      await validateExamPaperFileSignature(req.file.path, req.file.mimetype);
+      await validateExamPaperFileSignature(req.file.buffer, req.file.mimetype);
+
+      const ext = path.extname(req.file.originalname).toLowerCase();
+      const fileName = `${randomUUID()}${ext}`;
+      req.file.filename = fileName;
+
+      await storageService.uploadExamPaper({
+        fileName,
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+      });
+
+      req.file.path = path.join(EXAM_PAPERS_DIR, fileName);
       next();
     } catch (error) {
-      try {
-        await fs.promises.unlink(req.file.path);
-      } catch (cleanupError) {
-        return next(cleanupError);
-      }
       next(error);
     }
   });
