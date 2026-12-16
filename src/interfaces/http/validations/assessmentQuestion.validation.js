@@ -13,7 +13,14 @@ const fields = {
   markingCriteria: z.array(z.string().trim().min(1)).optional(),
 };
 
-export const createAssessmentQuestionSchema = z.object(fields);
+// questionOrder is assigned by the server (append to the end) so it stays unique
+// and sequential; a value sent by a client is accepted and ignored.
+export const createAssessmentQuestionSchema = z.object({ ...fields, questionOrder: fields.questionOrder.optional() });
+
+export const reorderAssessmentQuestionsSchema = z.object({
+  assessmentId: id,
+  questionIds: z.array(id).min(1, 'At least one question is required'),
+});
 export const updateAssessmentQuestionSchema = z.object({
   learningOutcome: fields.learningOutcome.optional(), questionNumber: fields.questionNumber.optional(), questionOrder: fields.questionOrder.optional(),
   questionText: fields.questionText.optional(), maximumMarks: fields.maximumMarks.optional(), expectedAnswer: fields.expectedAnswer.optional(),

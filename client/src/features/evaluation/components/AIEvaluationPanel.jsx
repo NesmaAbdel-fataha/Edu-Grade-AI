@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BrainCircuit,
@@ -24,7 +24,7 @@ import StatusBadge from '../../../components/ui/StatusBadge';
 import Modal from '../../../components/ui/Modal';
 import { evaluationsApi } from '../../../api/evaluations.api';
 import { assessmentQuestionsApi } from '../../../api/assessmentQuestions.api';
-import { normalizeQuestionNumber } from '../utils/questionNumber';
+import { createAuthoredQuestionLookup, resolveAuthoredQuestion } from '../utils/questionNumber';
 import { useLocale } from '../../../i18n/LocaleProvider';
 
 export default function AIEvaluationPanel({
@@ -56,6 +56,13 @@ export default function AIEvaluationPanel({
     authoredQuestionsData?.data?.questions ||
     (Array.isArray(authoredQuestionsData?.data) ? authoredQuestionsData.data : []) ||
     [];
+
+  // Authored questions indexed by id (authoritative) and by normalised number
+  // (fallback only when a number resolves to exactly one authored question).
+  const authoredQuestionLookup = useMemo(
+    () => createAuthoredQuestionLookup(authoredQuestions),
+    [authoredQuestions]
+  );
 
   // 2. Fetch current evaluations for each structured question
   const canEvaluatePaper = assessmentStatus === 'Correcting' || assessmentStatus === 'Published';
@@ -143,10 +150,10 @@ export default function AIEvaluationPanel({
     },
   });
 
-  const toggleRubric = (qNumber) => {
+  const toggleRubric = (cardKey) => {
     setExpandedRubrics((prev) => ({
       ...prev,
-      [qNumber]: !prev[qNumber],
+      [cardKey]: !prev[cardKey],
     }));
   };
 
@@ -276,26 +283,22 @@ export default function AIEvaluationPanel({
         <div className="space-y-5">
           {structuredQuestions.map((q, idx) => {
             const qId = q._id || q.id;
-            const qNum = normalizeQuestionNumber(q.questionNumber || idx + 1);
-
-            // Find matching authored question
-            const authoredQ = authoredQuestions.find(
-              (aq) => normalizeQuestionNumber(aq.questionNumber) === qNum
-            );
+            const displayNumber = q.questionNumber || idx + 1;
 
             return (
               <QuestionEvaluationCard
                 key={qId}
                 paperId={paperId}
                 structuredQA={q}
-                authoredQuestion={authoredQ}
+                displayNumber={displayNumber}
+                authoredQuestionLookup={authoredQuestionLookup}
                 canReviewPaper={canEvaluatePaper}
                 onApprove={(evalId) => approveMutation.mutate(evalId)}
                 isApproving={approveMutation.isPending}
                 onReject={(evalId) => setRejectModalEvalId(evalId)}
-                onOpenOverride={(evalObj, max) => handleOpenOverride(evalObj, qNum, max)}
-                isRubricExpanded={Boolean(expandedRubrics[qNum])}
-                onToggleRubric={() => toggleRubric(qNum)}
+                onOpenOverride={(evalObj, max) => handleOpenOverride(evalObj, displayNumber, max)}
+                isRubricExpanded={Boolean(expandedRubrics[qId])}
+                onToggleRubric={() => toggleRubric(qId)}
               />
             );
           })}
@@ -397,7 +400,8 @@ export default function AIEvaluationPanel({
 function QuestionEvaluationCard({
   paperId,
   structuredQA,
-  authoredQuestion,
+  displayNumber,
+  authoredQuestionLookup,
   canReviewPaper,
   onApprove,
   isApproving,
@@ -428,6 +432,13 @@ function QuestionEvaluationCard({
   const evaluation =
     evalData?.data?.evaluation || evalData?.evaluation || null;
 
+  // The evaluation stores the authored question it was graded against; use that
+  // id first. A question number is only a fallback, and a miss stays missing.
+  const authoredQuestion = resolveAuthoredQuestion(authoredQuestionLookup, {
+    assessmentQuestionId: evaluation?.assessmentQuestion,
+    questionNumber: structuredQA.questionNumber,
+  });
+
   const maxMarks =
     authoredQuestion?.maximumMarks ||
     evaluation?.maximumMarksSnapshot ||
@@ -450,7 +461,7 @@ function QuestionEvaluationCard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/60">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-sm shadow-sm">
-            Q{structuredQA.questionNumber}
+            Q{displayNumber}
           </span>
           <div className="space-y-0.5">
             <h4 className="text-sm font-bold text-slate-800" data-user-content>
@@ -479,6 +490,12 @@ function QuestionEvaluationCard({
           )}
         </div>
       </div>
+
+      {!authoredQuestion && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+          {t('No authored question matches this evaluation card. Re-link the evaluation to its authored question, or check the question number.')}
+        </p>
+      )}
 
       {/* Content Grid: Student Answer vs Expected / Rubric */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -522,8 +539,12 @@ function QuestionEvaluationCard({
           <div className="p-3 bg-white rounded-lg border border-slate-200 text-xs text-slate-700 leading-relaxed min-h-[70px] max-h-40 overflow-y-auto">
             {authoredQuestion?.expectedAnswer ? (
               <span data-user-content>{authoredQuestion.expectedAnswer}</span>
-            ) : (
+            ) : authoredQuestion ? (
               <span className="text-slate-400 italic">No expected answer authored.</span>
+            ) : (
+              <span className="text-amber-700">
+                {t('No authored question is linked to this card, so its expected answer cannot be shown.')}
+              </span>
             )}
           </div>
         </div>

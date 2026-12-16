@@ -15,6 +15,7 @@ export class EvaluationController {
   async approve(req, res, next) { try { const evaluation = await service.approve(req.user, req.params.id); res.json({ status: 'success', data: { evaluation } }); } catch (error) { next(error); } }
   async reject(req, res, next) { try { const evaluation = await service.reject(req.user, req.params.id); res.json({ status: 'success', data: { evaluation } }); } catch (error) { next(error); } }
   async override(req, res, next) { try { const evaluation = await service.override(req.user, req.params.id, req.body); res.json({ status: 'success', data: { evaluation } }); } catch (error) { next(error); } }
+  async assessmentSummary(req, res, next) { try { const papers = await service.getAssessmentEvaluationSummary(req.user, req.params.assessmentId); res.json({ status: 'success', data: { papers } }); } catch (error) { next(error); } }
   async apply(req, res, next) { try { const result = await service.applyApprovedEvaluations(req.user, req.params.studentPaperId); res.json({ status: 'success', data: result }); } catch (error) { next(error); } }
 }
 export default new EvaluationController();

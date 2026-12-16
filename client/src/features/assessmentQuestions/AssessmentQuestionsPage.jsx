@@ -95,10 +95,11 @@ export default function AssessmentQuestionsPage() {
   });
 
   // Reorder Mutation
+  // One call sends the whole wanted order; the server renumbers 0..n-1 so two
+  // questions can never end up sharing an order value.
   const reorderMutation = useMutation({
-    mutationFn: async ({ q1Id, q1Order, q2Id, q2Order }) => {
-      await assessmentQuestionsApi.update(q1Id, { questionOrder: q1Order });
-      await assessmentQuestionsApi.update(q2Id, { questionOrder: q2Order });
+    mutationFn: async (questionIds) => {
+      return await assessmentQuestionsApi.reorder(assessmentId, questionIds);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['assessment-questions', assessmentId] });
@@ -108,35 +109,17 @@ export default function AssessmentQuestionsPage() {
     },
   });
 
-  const handleMoveUp = (index) => {
-    if (index <= 0) return;
-    const current = questionsList[index];
-    const prev = questionsList[index - 1];
-    const currentId = current._id || current.id;
-    const prevId = prev._id || prev.id;
-
-    reorderMutation.mutate({
-      q1Id: currentId,
-      q1Order: prev.questionOrder ?? index - 1,
-      q2Id: prevId,
-      q2Order: current.questionOrder ?? index,
-    });
+  const moveQuestion = (fromIndex, toIndex) => {
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= questionsList.length) return;
+    const orderedIds = questionsList.map((q) => q._id || q.id);
+    const [moved] = orderedIds.splice(fromIndex, 1);
+    orderedIds.splice(toIndex, 0, moved);
+    reorderMutation.mutate(orderedIds);
   };
 
-  const handleMoveDown = (index) => {
-    if (index >= questionsList.length - 1) return;
-    const current = questionsList[index];
-    const next = questionsList[index + 1];
-    const currentId = current._id || current.id;
-    const nextId = next._id || next.id;
+  const handleMoveUp = (index) => moveQuestion(index, index - 1);
 
-    reorderMutation.mutate({
-      q1Id: currentId,
-      q1Order: next.questionOrder ?? index + 1,
-      q2Id: nextId,
-      q2Order: current.questionOrder ?? index,
-    });
-  };
+  const handleMoveDown = (index) => moveQuestion(index, index + 1);
 
   const handleOpenCreate = () => {
     setEditingQuestion(null);

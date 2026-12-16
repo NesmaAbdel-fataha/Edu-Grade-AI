@@ -14,7 +14,7 @@ import StatusBadge from '../../../components/ui/StatusBadge';
 import { useLocale } from '../../../i18n/LocaleProvider';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translations';
 
-export default function StudentPaperTable({ papers = [], onDelete }) {
+export default function StudentPaperTable({ papers = [], onDelete, resolveEvaluationStatus }) {
   const navigate = useNavigate();
   const { language } = useLocale();
 
@@ -47,7 +47,10 @@ export default function StudentPaperTable({ papers = [], onDelete }) {
               const className = assessment.class?.name || 'Class';
               const imagesCount = paper.uploadedImages?.length || 0;
               const ocrStatus = paper.ocrStatus || 'Pending';
-              const correctionStatus = paper.correctionStatus || 'Pending';
+              // Grade document / current evaluations, not the stale correctionStatus.
+              const evaluationStatus = resolveEvaluationStatus
+                ? resolveEvaluationStatus(paper)
+                : (paper.correctionStatus || 'Pending');
               const dateFormatted = paper.createdAt
                 ? formatLocaleDate(paper.createdAt, language)
                 : 'N/A';
@@ -109,7 +112,7 @@ export default function StudentPaperTable({ papers = [], onDelete }) {
 
                   {/* Evaluation Status */}
                   <td className="py-3.5 px-4 text-center">
-                    <StatusBadge status={correctionStatus} />
+                    <StatusBadge status={evaluationStatus} />
                   </td>
 
                   {/* Actions */}

@@ -229,6 +229,27 @@ export class EvaluationService {
     return this.evaluations.findByStructuredQuestionAnswerId(answerId, { limit: 10000 });
   }
 
+  /**
+   * Current-evaluation statuses per student paper for one assessment, so list
+   * screens can show the real evaluation state instead of correctionStatus.
+   */
+  async getAssessmentEvaluationSummary(user, assessmentId) {
+    this.assertId(assessmentId, 'Assessment ID');
+    const assessment = await this.assessments.findById(assessmentId);
+    if (!assessment) throw new NotFoundError('Assessment not found');
+    await this.assertAssessmentAccess(user, assessment);
+    const evaluations = await this.evaluations.find({ assessment: assessment._id, isCurrent: true }, { limit: 10000 });
+    const byPaper = new Map();
+    for (const evaluation of evaluations) {
+      const paperId = evaluation.studentPaper?.toString();
+      if (!paperId) continue;
+      const entry = byPaper.get(paperId) || { studentPaper: paperId, statuses: [] };
+      entry.statuses.push(evaluation.status);
+      byPaper.set(paperId, entry);
+    }
+    return [...byPaper.values()];
+  }
+
   async getCurrentEvaluation(user, answerId) {
     await this.getAnswerContext(user, answerId);
     const evaluation = await this.evaluations.findCurrentByStructuredQuestionAnswerId(answerId);

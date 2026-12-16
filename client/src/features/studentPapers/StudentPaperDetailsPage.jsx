@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   User,
@@ -31,9 +31,12 @@ import TeacherReviewPanel from '../evaluation/components/TeacherReviewPanel';
 import AssessmentWorkflowControls from '../assessments/components/AssessmentWorkflowControls';
 import { studentPapersApi } from '../../api/studentPapers.api';
 import { gradesApi } from '../../api/grades.api';
+import { evaluationsApi } from '../../api/evaluations.api';
+import { structuredQuestionAnswersApi } from '../../api/structuredQuestionAnswers.api';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { formatLocaleDate } from '../../i18n/translations';
 import { getQuestionsForPaper } from './studentPaperQuestionsState';
+import { deriveEvaluationStatus } from './evaluationStatus';
 
 export default function StudentPaperDetailsPage() {
   const { id } = useParams();
@@ -69,7 +72,39 @@ export default function StudentPaperDetailsPage() {
   const { data: publishedGradeResponse, isSuccess: hasCheckedPublishedGrade } = useQuery({
     queryKey: ['grades', 'student-paper', id],
     queryFn: () => gradesApi.getAll({ studentPaper: id, limit: 1 }),
-    enabled: Boolean(id) && assessmentStatus === 'Published',
+    enabled: Boolean(id),
+  });
+
+  // Evaluation chip source of truth: the grade document for this paper plus the
+  // current evaluations of its structured answers. The paper's correctionStatus
+  // field is not maintained after Apply & Finalize Grade, so it is not used.
+  const { data: paperQuestionsResponse } = useQuery({
+    queryKey: ['structured-question-answers', id],
+    queryFn: () => structuredQuestionAnswersApi.getByPaper(id),
+    enabled: Boolean(id) && paper?.ocrStatus === 'Completed',
+  });
+  const paperQuestions =
+    paperQuestionsResponse?.data?.questions ||
+    (Array.isArray(paperQuestionsResponse?.data) ? paperQuestionsResponse.data : []);
+  const currentEvaluationQueries = useQueries({
+    queries: paperQuestions.map((question) => {
+      const structuredQuestionAnswerId = question._id || question.id;
+      return {
+        queryKey: ['evaluations', id, 'current', structuredQuestionAnswerId],
+        queryFn: () => evaluationsApi.getCurrent(structuredQuestionAnswerId),
+        enabled: Boolean(structuredQuestionAnswerId),
+        retry: false,
+        staleTime: 15000,
+      };
+    }),
+  });
+  const currentEvaluations = currentEvaluationQueries
+    .map((query) => query.data?.data?.evaluation || query.data?.evaluation || null)
+    .filter(Boolean);
+  const paperGrade = (publishedGradeResponse?.data?.docs || [])[0] || null;
+  const evaluationStatus = deriveEvaluationStatus({
+    grade: paperGrade,
+    evaluations: currentEvaluations,
   });
   const publishedAt = paper?.assessment?.publishedAt || paper?.assessment?.updatedAt;
   const paperCreatedAt = new Date(paper?.createdAt).getTime();
@@ -237,7 +272,7 @@ export default function StudentPaperDetailsPage() {
               </div>
               <div className="flex items-center gap-1.5 text-xs text-slate-600">
                 <span>Evaluation:</span>
-                <StatusBadge status={paper.correctionStatus || 'Pending'} />
+                <StatusBadge status={evaluationStatus} />
               </div>
             </div>
           </div>

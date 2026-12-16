@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,6 +21,9 @@ import StudentPaperCard from './components/StudentPaperCard';
 import StudentPaperUploadModal from './components/StudentPaperUploadModal';
 import { assessmentsApi } from '../../api/assessments.api';
 import { studentPapersApi } from '../../api/studentPapers.api';
+import { gradesApi } from '../../api/grades.api';
+import { evaluationsApi } from '../../api/evaluations.api';
+import { deriveEvaluationStatus } from './evaluationStatus';
 
 export default function StudentPapersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -71,6 +74,46 @@ export default function StudentPapersPage() {
 
   const rawPapers = papersData?.data?.papers || papersData?.data || [];
 
+  // Real evaluation status per paper: the grade document for that paper, then
+  // its current evaluations. correctionStatus is never updated after grading,
+  // so it is not used for display.
+  const { data: gradesResponse } = useQuery({
+    queryKey: ['grades', 'assessment', activeAssessmentId],
+    queryFn: () => gradesApi.getAll({ assessmentId: activeAssessmentId, limit: 200 }),
+    enabled: Boolean(activeAssessmentId),
+  });
+  const { data: evaluationSummaryResponse } = useQuery({
+    queryKey: ['evaluations', 'assessment-summary', activeAssessmentId],
+    queryFn: () => evaluationsApi.getAssessmentSummary(activeAssessmentId),
+    enabled: Boolean(activeAssessmentId),
+  });
+
+  const gradeByPaperId = useMemo(() => {
+    const map = new Map();
+    for (const grade of gradesResponse?.data?.docs || []) {
+      const paperId = grade.studentPaper?._id || grade.studentPaper?.id || grade.studentPaper;
+      if (paperId) map.set(String(paperId), grade);
+    }
+    return map;
+  }, [gradesResponse]);
+
+  const evaluationsByPaperId = useMemo(() => {
+    const map = new Map();
+    for (const entry of evaluationSummaryResponse?.data?.papers || []) {
+      if (!entry?.studentPaper) continue;
+      map.set(String(entry.studentPaper), (entry.statuses || []).map((status) => ({ status })));
+    }
+    return map;
+  }, [evaluationSummaryResponse]);
+
+  const resolveEvaluationStatus = (paper) => {
+    const paperId = String(paper?._id || paper?.id || '');
+    return deriveEvaluationStatus({
+      grade: gradeByPaperId.get(paperId) || null,
+      evaluations: evaluationsByPaperId.get(paperId) || [],
+    });
+  };
+
   // Filter papers locally
   const filteredPapers = rawPapers.filter((paper) => {
     const student = paper.student || {};
@@ -84,7 +127,7 @@ export default function StudentPapersPage() {
     if (selectedOcrStatus && paper.ocrStatus !== selectedOcrStatus) {
       return false;
     }
-    if (selectedGradingStatus && paper.correctionStatus !== selectedGradingStatus) {
+    if (selectedGradingStatus && resolveEvaluationStatus(paper) !== selectedGradingStatus) {
       return false;
     }
     return true;
@@ -212,7 +255,9 @@ export default function StudentPapersPage() {
               <option value="">All Evaluation Statuses</option>
               <option value="Pending">Pending</option>
               <option value="In Progress">In Progress</option>
-              <option value="Completed">Completed</option>
+              <option value="Approved">Approved</option>
+              <option value="Graded">Graded</option>
+              <option value="Published">Published</option>
             </select>
           </div>
 
@@ -277,6 +322,7 @@ export default function StudentPapersPage() {
             <StudentPaperTable
               papers={filteredPapers}
               onDelete={(p) => setDeletingPaper(p)}
+              resolveEvaluationStatus={resolveEvaluationStatus}
             />
           </div>
 
@@ -287,6 +333,7 @@ export default function StudentPapersPage() {
                 key={paper._id || paper.id}
                 paper={paper}
                 onDelete={(p) => setDeletingPaper(p)}
+                evaluationStatus={resolveEvaluationStatus(paper)}
               />
             ))}
           </div>

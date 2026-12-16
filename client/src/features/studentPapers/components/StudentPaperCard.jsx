@@ -15,7 +15,7 @@ import StatusBadge from '../../../components/ui/StatusBadge';
 import { useLocale } from '../../../i18n/LocaleProvider';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translations';
 
-export default function StudentPaperCard({ paper, onDelete }) {
+export default function StudentPaperCard({ paper, onDelete, evaluationStatus }) {
   const navigate = useNavigate();
   const { language, t } = useLocale();
   const id = paper._id || paper.id;
@@ -27,7 +27,8 @@ export default function StudentPaperCard({ paper, onDelete }) {
   const className = assessment.class?.name || 'Class';
   const imagesCount = paper.uploadedImages?.length || 0;
   const ocrStatus = paper.ocrStatus || 'Pending';
-  const correctionStatus = paper.correctionStatus || 'Pending';
+  // Grade document / current evaluations, not the stale correctionStatus.
+  const resolvedEvaluationStatus = evaluationStatus || paper.correctionStatus || 'Pending';
   const dateFormatted = paper.createdAt ? formatLocaleDate(paper.createdAt, language) : 'N/A';
 
   return (
@@ -41,7 +42,7 @@ export default function StudentPaperCard({ paper, onDelete }) {
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-slate-500 font-medium">Grading:</span>
-            <StatusBadge status={correctionStatus} />
+            <StatusBadge status={resolvedEvaluationStatus} />
           </div>
         </div>
 

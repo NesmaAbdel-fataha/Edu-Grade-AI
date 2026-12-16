@@ -5,6 +5,7 @@ import validateRequest from '../middlewares/validation.js';
 import { overrideEvaluationSchema } from '../validations/evaluation.validation.js';
 
 const router = Router();
+router.get('/assessments/:assessmentId/evaluations/summary', authenticate, controller.assessmentSummary);
 router.post('/student-papers/:studentPaperId/evaluations/batch', authenticate, controller.evaluateAll);
 router.post('/structured-question-answers/:structuredQuestionAnswerId/evaluations', authenticate, controller.request);
 router.get('/structured-question-answers/:structuredQuestionAnswerId/evaluations', authenticate, controller.list);

@@ -44,6 +44,15 @@ export const evaluationsApi = {
   },
 
   /**
+   * Current evaluation statuses per student paper for one assessment
+   * @param {string} assessmentId
+   */
+  getAssessmentSummary: async (assessmentId) => {
+    const res = await apiClient.get(`/assessments/${assessmentId}/evaluations/summary`);
+    return res.data;
+  },
+
+  /**
    * Get an evaluation record by its evaluation ID
    * @param {string} id
    */

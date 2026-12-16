@@ -39,6 +39,17 @@ export const assessmentQuestionsApi = {
   },
 
   /**
+   * Set the order of every question of an assessment in one call.
+   * The server renumbers them 0..n-1, so order stays unique and sequential.
+   * @param {string} assessmentId
+   * @param {string[]} questionIds - every question id, in the wanted order
+   */
+  reorder: async (assessmentId, questionIds) => {
+    const res = await client.put('/assessment-questions/reorder', { assessmentId, questionIds });
+    return res.data;
+  },
+
+  /**
    * Soft delete an assessment question
    * @param {string} id
    */
