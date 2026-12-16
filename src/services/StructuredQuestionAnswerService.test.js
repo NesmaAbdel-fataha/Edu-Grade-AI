@@ -361,3 +361,119 @@ test('a teacher who types the answer clears the unreadable flag', async () => {
   await service.update('question-id', { role: 'admin' }, { answerText: '   ' });
   assert.equal(updatePayload.answerStatus, 'Unreadable');
 });
+
+const arabicAuthored = [{ questionNumber: '١', questionText: 'ما اسم أصغر جزء من العنصر؟' }, { questionNumber: '٢', questionText: 'ما نوع المخلوط المتجانس؟' }];
+
+function resegmentService({ stored, provider, extractedText = '(١) سؤال\nالذرة\n(٢) سؤال\nالمخلوط المتجانس', authored = arabicAuthored }) {
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  const created = [];
+  const deleted = [];
+  const discarded = [];
+  service.llmProvider = provider;
+  Object.assign(service, {
+    assertId: () => {},
+    papers: { findById: async () => ({ _id: 'paper', assessment: 'assessment', student: 'student' }) },
+    ocr: { findByStudentPaperId: async () => [{ _id: 'extraction', status: 'Completed', extractedText }] },
+    context: async () => {},
+    repo: {
+      findByOCRExtractionId: async () => stored,
+      softDelete: async (id) => { deleted.push(String(id)); },
+    },
+    evaluations: { discardForAnswers: async (ids) => { discarded.push(ids.map(String)); } },
+    assessmentQuestions: { findByAssessmentId: async () => authored },
+    create: async (_user, data) => { created.push(data); return data; },
+  });
+  return { service, created, deleted, discarded };
+}
+
+test('re-segmenting re-reads the sheet instead of returning the stored answers', async () => {
+  const stored = [
+    { _id: 'row-5', questionNumber: '٥', questionOrder: 4, answerText: '(٢ درجة)\n\nانتهى نموذج الإجابة' },
+    { _id: 'row-1', questionNumber: '١', questionOrder: 0, answerText: '(٢ درجة)' },
+  ];
+  const { service, created, deleted, discarded } = resegmentService({
+    stored,
+    provider: {
+      name: 'fake-llm',
+      model: 'fake-1',
+      complete: async () => ({
+        answers: [
+          { questionNumber: '١', answerText: 'الذرة', status: 'extracted', confidence: 0.9 },
+          { questionNumber: '٢', answerText: 'المخلوط المتجانس', status: 'extracted', confidence: 0.8 },
+        ],
+      }),
+    },
+  });
+
+  const rows = await service.segment('paper', { role: 'admin' });
+
+  // The stored rows are replaced, not handed back as the answer to the button press.
+  assert.deepEqual(deleted.sort(), ['row-1', 'row-5']);
+  assert.equal(discarded.length, 1);
+  assert.deepEqual([...discarded[0]].sort(), ['row-1', 'row-5']);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(created.map((row) => row.answerText), ['الذرة', 'المخلوط المتجانس']);
+  assert.deepEqual(created.map((row) => row.extractionMethod), ['ai', 'ai']);
+});
+
+test('re-segmenting keeps an answer the teacher typed', async () => {
+  const stored = [
+    { _id: 'row-1', questionNumber: '١', questionOrder: 0, answerText: 'إجابة كتبتها المعلمة', extractionMethod: 'manual' },
+  ];
+  const { service, created } = resegmentService({
+    stored,
+    provider: {
+      name: 'fake-llm',
+      model: 'fake-1',
+      complete: async () => ({
+        answers: [
+          { questionNumber: '١', answerText: '', status: 'unreadable', confidence: 0, note: 'الخط غير واضح.' },
+          { questionNumber: '٢', answerText: 'المخلوط المتجانس', status: 'extracted', confidence: 0.8 },
+        ],
+      }),
+    },
+  });
+
+  await service.segment('paper', { role: 'admin' });
+
+  assert.equal(created[0].answerText, 'إجابة كتبتها المعلمة');
+  assert.equal(created[0].answerStatus, 'Extracted');
+  assert.equal(created[0].extractionMethod, 'manual');
+  assert.equal(created[1].answerText, 'المخلوط المتجانس');
+});
+
+test('a failed extraction leaves the stored answers untouched', async () => {
+  const stored = [{ _id: 'row-1', questionNumber: '١', questionOrder: 0, answerText: '(٢ درجة)' }];
+  const { service, deleted } = resegmentService({
+    stored,
+    extractedText: 'لا يوجد أي شيء مقروء هنا',
+    provider: { name: 'fake-llm', model: 'fake-1', complete: async () => { throw new Error('provider down'); } },
+  });
+
+  await assert.rejects(service.segment('paper', { role: 'admin' }), /no readable numbered questions/i);
+  assert.deepEqual(deleted, []);
+});
+
+test('an answer the teacher types is marked as their own edit', async () => {
+  const existing = {
+    answerText: '',
+    answerStatus: 'Unreadable',
+    extractionMethod: 'ai',
+    toObject: () => ({ answerText: '', answerStatus: 'Unreadable', extractionMethod: 'ai' }),
+  };
+  let updatePayload;
+  const service = Object.create(StructuredQuestionAnswerService.prototype);
+  Object.assign(service, {
+    get: async () => existing,
+    context: async () => {},
+    repo: { update: async (_id, data) => { updatePayload = data; return data; } },
+  });
+
+  await service.update('question-id', { role: 'admin' }, { answerText: 'الذرة' });
+  assert.equal(updatePayload.extractionMethod, 'manual');
+
+  updatePayload = undefined;
+  await service.update('question-id', { role: 'admin' }, { answerText: '   ' });
+  assert.equal(updatePayload.extractionMethod, 'ai');
+  assert.equal(updatePayload.answerStatus, 'Unreadable');
+});

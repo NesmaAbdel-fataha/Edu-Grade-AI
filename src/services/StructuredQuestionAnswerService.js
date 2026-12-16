@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import StructuredQuestionAnswerRepository from '../infrastructure/database/repositories/StructuredQuestionAnswerRepository.js';
+import StructuredQuestionAnswerEvaluationRepository from '../infrastructure/database/repositories/StructuredQuestionAnswerEvaluationRepository.js';
 import StudentPaperRepository from '../infrastructure/database/repositories/StudentPaperRepository.js';
 import OCRExtractionRepository from '../infrastructure/database/repositories/OCRExtractionRepository.js';
 import AssessmentRepository from '../infrastructure/database/repositories/AssessmentRepository.js';
@@ -12,7 +13,7 @@ import { assertNewPublishedPaper } from './publishedPaperWorkflow.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
 import LLMProviderFactory from './llm/LLMProviderFactory.js';
 import { extractStudentAnswers } from './StudentAnswerExtraction.js';
-import { parseAuthoredQuestionAnswers } from '../utils/studentAnswerSegmentation.js';
+import { normalizeAnswerQuestionNumber, parseAuthoredQuestionAnswers } from '../utils/studentAnswerSegmentation.js';
 
 // Kept exported from here because this module owns student-answer segmentation.
 export { parseAuthoredQuestionAnswers };
@@ -20,6 +21,7 @@ export { parseAuthoredQuestionAnswers };
 export class StructuredQuestionAnswerService {
   constructor() {
     this.repo = new StructuredQuestionAnswerRepository();
+    this.evaluations = new StructuredQuestionAnswerEvaluationRepository();
     this.papers = new StudentPaperRepository();
     this.ocr = new OCRExtractionRepository();
     this.assessments = new AssessmentRepository();
@@ -133,11 +135,13 @@ export class StructuredQuestionAnswerService {
     const question = await this.get(id, user);
     await this.context(user, { ...question.toObject(), ...data }, { requireWritable: true });
     const changes = { ...data };
-    // A teacher who types the answer has reviewed it, so it stops being unreadable.
+    // A teacher who types the answer has reviewed it, so it stops being unreadable
+    // and it survives a later re-segmentation.
     if (Object.prototype.hasOwnProperty.call(changes, 'answerText')) {
       const answerText = String(changes.answerText ?? '').trim();
       changes.answerStatus = answerText ? 'Extracted' : 'Unreadable';
       changes.answerConfidence = answerText ? 1 : 0;
+      changes.extractionMethod = answerText ? 'manual' : question.extractionMethod;
       changes.extractionNote = answerText
         ? ''
         : 'No answer text has been entered for this question yet.';
@@ -171,20 +175,27 @@ export class StructuredQuestionAnswerService {
       sort: { questionOrder: 1 },
       limit: 10000,
     });
-    if (existing.length) return existing;
 
     const authoredQuestions = await this.assessmentQuestions.findByAssessmentId(paper.assessment, {
       limit: 10000,
     });
+    // Re-segmenting re-reads the sheet every time. The extraction runs before any
+    // stored row is touched, so a provider failure leaves the teacher's answers as
+    // they were instead of emptying the paper.
     const extractionResult = await extractStudentAnswers({
       extractedText: extraction.extractedText,
       authoredQuestions,
       provider: this.answerExtractionProvider(),
     });
 
+    const typedAnswers = this.typedAnswersByQuestion(existing);
+    await this.discardStaleEvaluations(existing);
+    for (const row of existing) await this.repo.softDelete(row._id);
+
     const rows = [];
     for (let index = 0; index < extractionResult.answers.length; index += 1) {
       const parsed = extractionResult.answers[index];
+      const typed = typedAnswers.get(normalizeAnswerQuestionNumber(parsed.questionNumber));
       rows.push(await this.create(user, {
         studentPaper: paper._id,
         assessment: paper.assessment,
@@ -193,11 +204,11 @@ export class StructuredQuestionAnswerService {
         questionNumber: parsed.questionNumber,
         questionOrder: index,
         questionText: parsed.questionText || `Question ${parsed.questionNumber}`,
-        answerText: parsed.answerText,
-        answerStatus: parsed.answerStatus,
-        answerConfidence: parsed.answerConfidence,
-        extractionMethod: extractionResult.method,
-        extractionNote: parsed.extractionNote,
+        answerText: typed ? typed.answerText : parsed.answerText,
+        answerStatus: typed ? 'Extracted' : parsed.answerStatus,
+        answerConfidence: typed ? 1 : parsed.answerConfidence,
+        extractionMethod: typed ? 'manual' : extractionResult.method,
+        extractionNote: typed ? 'Kept the answer the teacher typed.' : parsed.extractionNote,
         pageStart: extraction.pages?.length === 1 ? extraction.pages[0].page : undefined,
         pageEnd: extraction.pages?.length === 1 ? extraction.pages[0].page : undefined,
         sourceTextRange: parsed.sourceTextRange,
@@ -205,6 +216,27 @@ export class StructuredQuestionAnswerService {
     }
 
     return rows;
+  }
+
+  // An answer the teacher typed by hand is the reviewed one, so re-segmenting the
+  // sheet must not replace it with a fresh model read.
+  typedAnswersByQuestion(rows) {
+    const typed = new Map();
+    for (const row of rows) {
+      if (row.extractionMethod !== 'manual') continue;
+      if (!String(row.answerText ?? '').trim()) continue;
+      const key = normalizeAnswerQuestionNumber(row.questionNumber);
+      if (key) typed.set(key, row);
+    }
+    return typed;
+  }
+
+  // Evaluations belong to the answer text they were written for, so the proposals
+  // on replaced rows are discarded with them. One already applied to a grade is
+  // left alone rather than silently unpicking a score.
+  async discardStaleEvaluations(rows) {
+    if (!rows.length || !this.evaluations?.discardForAnswers) return;
+    await this.evaluations.discardForAnswers(rows.map((row) => row._id));
   }
 }
 

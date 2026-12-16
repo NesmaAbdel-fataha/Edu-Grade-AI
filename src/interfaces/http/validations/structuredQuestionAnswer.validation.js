@@ -12,7 +12,7 @@ const base = {
   answerText: z.string().optional(),
   answerStatus: z.enum(['Extracted', 'Unreadable']).optional(),
   answerConfidence: z.number().min(0).max(1).optional(),
-  extractionMethod: z.enum(['ai', 'pattern']).optional(),
+  extractionMethod: z.enum(['ai', 'pattern', 'manual']).optional(),
   extractionNote: z.string().max(300).optional(),
   pageStart: z.number().int().min(1).optional(),
   pageEnd: z.number().int().min(1).optional(),
