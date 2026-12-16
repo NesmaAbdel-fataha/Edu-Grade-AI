@@ -49,6 +49,19 @@ export class AssessmentController {
     }
   }
 
+  async deleteExamPaper(req, res, next) {
+    try {
+      const result = await assessmentExamPaperService.deletePaper(
+        req.params.id,
+        req.params.examPaperId,
+        req.user
+      );
+      res.status(200).json({ status: 'success', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async processExamPaperOCR(req, res, next) {
     try {
       const examPaper = await assessmentExamPaperService.processOCR(

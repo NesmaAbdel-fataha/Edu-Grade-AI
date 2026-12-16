@@ -69,3 +69,53 @@ test('legacy Published assessments preserve their existing publication-time fall
 
   assert.equal(updated.publishedAt, publishedAt);
 });
+
+function createDeleteService({ storage } = {}) {
+  const service = Object.create(AssessmentService.prototype);
+  const removedFiles = [];
+  const removedRows = [];
+  let softDeleted = false;
+  Object.assign(service, {
+    assessmentRepository: {
+      findById: async () => ({ _id: assessmentId, class: classId, status: 'Draft' }),
+      softDelete: async () => { softDeleted = true; },
+    },
+    classRepository: { findById: async () => ({ teacher: teacherId }) },
+    examPaperRepository: {
+      find: async () => [{ _id: 'paper-1', fileName: 'paper-one.pdf' }],
+      delete: async (id) => { removedRows.push(id); },
+    },
+    answerKeyRepository: {
+      find: async () => [{ _id: 'key-1', fileName: 'key-one.pdf' }],
+      delete: async (id) => { removedRows.push(id); },
+    },
+    storage: storage || {
+      deleteExamPaper: async (fileName) => { removedFiles.push(fileName); return true; },
+      deleteAnswerKey: async (fileName) => { removedFiles.push(fileName); return true; },
+    },
+  });
+  return { service, removedFiles, removedRows, wasSoftDeleted: () => softDeleted };
+}
+
+test('deleting an assessment removes its exam paper and answer key uploads', async () => {
+  const { service, removedFiles, removedRows, wasSoftDeleted } = createDeleteService();
+
+  await service.deleteAssessment(assessmentId, { id: teacherId, role: 'teacher' });
+
+  assert.deepEqual(removedFiles, ['paper-one.pdf', 'key-one.pdf']);
+  assert.deepEqual(removedRows, ['paper-1', 'key-1']);
+  assert.equal(wasSoftDeleted(), true);
+});
+
+test('a storage failure during assessment delete still removes the upload records', async () => {
+  const { service, removedRows } = createDeleteService({
+    storage: {
+      deleteExamPaper: async () => { throw new Error('Storage bucket unavailable'); },
+      deleteAnswerKey: async () => { throw new Error('Storage bucket unavailable'); },
+    },
+  });
+
+  await service.deleteAssessment(assessmentId, { id: teacherId, role: 'teacher' });
+
+  assert.deepEqual(removedRows, ['paper-1', 'key-1']);
+});

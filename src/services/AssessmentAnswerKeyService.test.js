@@ -23,6 +23,9 @@ function setup({
   failQuestionUpdate = null,
   ocrError = null,
   extractedText = 'Question 1: First official answer.\n2) Second official answer.',
+  storage,
+  onDelete,
+  assessmentStatus = 'Correcting',
 } = {}) {
   const answerKey = {
     _id: keyId,
@@ -35,7 +38,7 @@ function setup({
   const records = questions.map((question) => ({ ...question }));
   let injectedFailureUsed = false;
   const service = new AssessmentAnswerKeyService({
-    assessments: { findById: async () => assessment },
+    assessments: { findById: async () => ({ ...assessment, status: assessmentStatus }) },
     classes: { findById: async () => classRecord },
     answerKeys: {
       create: async (data) => Object.assign(answerKey, data),
@@ -43,6 +46,10 @@ function setup({
       findByAssessmentAndId: async () => answerKey,
       findById: async () => answerKey,
       update: async (_id, data) => Object.assign(answerKey, data),
+      delete: async (id) => {
+        if (onDelete) onDelete(id);
+        return answerKey;
+      },
     },
     questions: {
       findByAssessmentId: async () => records,
@@ -63,6 +70,7 @@ function setup({
     } },
     storageDirectory: os.tmpdir(),
     connection: null,
+    ...(storage ? { storage } : {}),
   });
   return { service, answerKey, records };
 }
@@ -187,4 +195,39 @@ test('failed canonical update rolls earlier question writes back', async () => {
     'Previously authored two',
   ]);
   assert.equal(answerKey.status, 'ReadyForReview');
+});
+
+test('deleting an answer key removes the stored file and its upload record', async () => {
+  const removedFiles = [];
+  const deletedRows = [];
+  const { service, answerKey } = setup({
+    storage: { deleteAnswerKey: async (fileName) => { removedFiles.push(fileName); return true; } },
+    onDelete: (id) => deletedRows.push(id),
+  });
+
+  const result = await service.deleteKey(assessmentId, keyId, user);
+
+  assert.equal(result.deleted, true);
+  assert.deepEqual(removedFiles, [answerKey.fileName]);
+  assert.deepEqual(deletedRows, [keyId]);
+});
+
+test('an approved answer key keeps its upload because its answers are already applied', async () => {
+  const deletedRows = [];
+  const { service } = setup({ onDelete: (id) => deletedRows.push(id) });
+  service.answerKeys.findByAssessmentAndId = async () => ({ _id: keyId, fileName: '123e4567-e89b-12d3-a456-426614174000.pdf', status: 'Approved' });
+
+  await assert.rejects(service.deleteKey(assessmentId, keyId, user), /approved and its answers/);
+  assert.deepEqual(deletedRows, []);
+});
+
+test('a storage failure keeps the answer-key record so the delete can be retried', async () => {
+  const deletedRows = [];
+  const { service } = setup({
+    storage: { deleteAnswerKey: async () => { throw new Error('Storage bucket unavailable'); } },
+    onDelete: (id) => deletedRows.push(id),
+  });
+
+  await assert.rejects(service.deleteKey(assessmentId, keyId, user), /Storage bucket unavailable/);
+  assert.deepEqual(deletedRows, []);
 });

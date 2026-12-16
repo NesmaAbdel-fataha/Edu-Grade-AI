@@ -24,6 +24,10 @@ export const assessmentExamPapersApi = {
     const response = await client.post(`/assessments/${assessmentId}/exam-papers/${examPaperId}/ocr`);
     return response.data;
   },
+  remove: async (assessmentId, examPaperId) => {
+    const response = await client.delete(`/assessments/${assessmentId}/exam-papers/${examPaperId}`);
+    return response.data;
+  },
   updateQuestions: async (assessmentId, examPaperId, questions) => {
     const response = await client.put(
       `/assessments/${assessmentId}/exam-papers/${examPaperId}/questions`,

@@ -26,6 +26,7 @@ router.post('/:id/close', assessmentController.close);
 router.post('/:id/exam-papers', uploadAssessmentExamPaper, assessmentController.uploadExamPaper);
 router.get('/:id/exam-papers/latest', assessmentController.getLatestExamPaper);
 router.get('/:id/exam-papers/:examPaperId/file', assessmentController.downloadExamPaper);
+router.delete('/:id/exam-papers/:examPaperId', assessmentController.deleteExamPaper);
 router.post('/:id/exam-papers/:examPaperId/ocr', assessmentController.processExamPaperOCR);
 router.put(
   '/:id/exam-papers/:examPaperId/questions',
@@ -37,6 +38,7 @@ router.post('/:id/exam-papers/:examPaperId/confirm', assessmentController.confir
 router.post('/:id/answer-keys', uploadAssessmentAnswerKey, answerKeyController.upload);
 router.get('/:id/answer-keys/latest', answerKeyController.getLatest);
 router.get('/:id/answer-keys/:answerKeyId/file', answerKeyController.download);
+router.delete('/:id/answer-keys/:answerKeyId', answerKeyController.deleteKey);
 router.post('/:id/answer-keys/:answerKeyId/ocr', answerKeyController.processOCR);
 router.put('/:id/answer-keys/:answerKeyId/answers', answerKeyController.updateDraft);
 router.post('/:id/answer-keys/:answerKeyId/approve', answerKeyController.approve);

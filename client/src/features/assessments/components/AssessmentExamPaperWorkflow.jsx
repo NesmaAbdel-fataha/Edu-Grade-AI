@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText, LoaderCircle, Save, ScanText, Upload } from 'lucide-react';
+import { Download, FileText, LoaderCircle, Save, ScanText, Trash2, Upload } from 'lucide-react';
 import Button from '../../../components/ui/Button';
 import ErrorAlert from '../../../components/ui/ErrorAlert';
 import LoadingState from '../../../components/ui/LoadingState';
@@ -131,6 +131,27 @@ export default function AssessmentExamPaperWorkflow({
     ),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: () => assessmentExamPapersApi.remove(assessmentId, examPaper._id),
+    onSuccess: async () => {
+      setErrorMessage('');
+      setDraftQuestions([]);
+      await refresh();
+    },
+    onError: (deleteError) => setErrorMessage(
+      deleteError.response?.data?.message || deleteError.message || 'The exam paper could not be deleted.'
+    ),
+  });
+
+  const handleDelete = () => {
+    if (!examPaper) return;
+    const confirmed = window.confirm(
+      `Delete the uploaded exam paper "${examPaper.originalName}"? The stored file is removed and cannot be restored.`
+    );
+    if (!confirmed) return;
+    deleteMutation.mutate();
+  };
+
   const handleDownload = async () => {
     try {
       const blob = await assessmentExamPapersApi.download(assessmentId, examPaper._id);
@@ -208,6 +229,19 @@ export default function AssessmentExamPaperWorkflow({
           <Button type="button" size="sm" variant="outline" icon={Download} onClick={handleDownload}>
             Download original
           </Button>
+          {canEdit && !['Confirmed', 'Processing'].includes(examPaper.status) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={Trash2}
+              isLoading={deleteMutation.isPending}
+              onClick={handleDelete}
+              className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Delete paper
+            </Button>
+          )}
         </div>
       )}
 

@@ -104,6 +104,26 @@ export default function AssessmentAnswerKeyWorkflow({ assessmentId, assessmentSt
     }
   };
 
+  const deleteMutation = useMutation({
+    mutationFn: () => assessmentAnswerKeysApi.remove(assessmentId, answerKey._id),
+    onSuccess: async () => {
+      setErrorMessage('');
+      setSuccessMessage('');
+      setDraftAnswers([]);
+      await refresh();
+    },
+    onError: (requestError) => setErrorMessage(getError(requestError, 'The answer key could not be deleted.')),
+  });
+
+  const handleDelete = () => {
+    if (!answerKey) return;
+    const confirmed = window.confirm(
+      `Delete the uploaded answer key "${answerKey.originalName}"? The stored file is removed and cannot be restored.`
+    );
+    if (!confirmed) return;
+    deleteMutation.mutate();
+  };
+
   const updateAnswer = (index, key, value) => {
     setDraftAnswers((current) => current.map((answer, answerIndex) =>
       answerIndex === index ? { ...answer, [key]: value } : answer
@@ -161,6 +181,19 @@ export default function AssessmentAnswerKeyWorkflow({ assessmentId, assessmentSt
           <Button type="button" size="sm" variant="outline" icon={Download} onClick={download}>
             Download original
           </Button>
+          {canEdit && !['Approved', 'Processing'].includes(answerKey.status) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={Trash2}
+              isLoading={deleteMutation.isPending}
+              onClick={handleDelete}
+              className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Delete answer key
+            </Button>
+          )}
         </div>
       )}
 

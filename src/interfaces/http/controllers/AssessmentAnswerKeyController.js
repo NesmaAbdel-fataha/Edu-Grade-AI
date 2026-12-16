@@ -40,6 +40,19 @@ export class AssessmentAnswerKeyController {
     }
   }
 
+  async deleteKey(req, res, next) {
+    try {
+      const result = await service.deleteKey(
+        req.params.id,
+        req.params.answerKeyId,
+        req.user
+      );
+      res.status(200).json({ status: 'success', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async processOCR(req, res, next) {
     try {
       const answerKey = await service.processOCR(req.params.id, req.params.answerKeyId, req.user);

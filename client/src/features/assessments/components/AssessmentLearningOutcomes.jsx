@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   GraduationCap,
@@ -74,6 +74,20 @@ export default function AssessmentLearningOutcomes({
   const unassignedOutcomes = allOutcomes.filter(
     (lo) => !assignedOutcomeIds.has(lo._id || lo.id)
   );
+
+  // The available outcomes only load after the dialog opens, so the first one is
+  // selected once the list arrives. Without this the select shows the first
+  // option while form state stays empty, and submitting reports
+  // "Please select a learning outcome."
+  const unassignedOutcomeIds = unassignedOutcomes.map((lo) => lo._id || lo.id);
+  const unassignedOutcomeKey = unassignedOutcomeIds.join(',');
+
+  useEffect(() => {
+    if (!isAddModalOpen || !unassignedOutcomeKey) return;
+    if (!selectedOutcomeId || !unassignedOutcomeIds.includes(selectedOutcomeId)) {
+      setSelectedOutcomeId(unassignedOutcomeIds[0]);
+    }
+  }, [isAddModalOpen, unassignedOutcomeKey, selectedOutcomeId]);
 
   // Mutation: Assign Outcome
   const assignMutation = useMutation({
@@ -386,6 +400,7 @@ export default function AssessmentLearningOutcomes({
                   onChange={(e) => setSelectedOutcomeId(e.target.value)}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
                 >
+                  <option value="">Select a learning outcome</option>
                   {unassignedOutcomes.map((lo) => (
                     <option key={lo._id || lo.id} value={lo._id || lo.id}>
                       [{lo.code}] {lo.title}

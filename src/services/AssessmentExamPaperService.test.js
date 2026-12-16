@@ -18,7 +18,7 @@ const teacher = { id: '507f1f77bcf86cd799439017', role: 'teacher' };
 const assessment = { _id: assessmentId, class: classId, status: 'Draft', totalMarks: 10 };
 const classRecord = { _id: classId, teacher: { toString: () => teacher.id } };
 
-function createService({ status = 'Uploaded', provider, questions = [], questionService } = {}) {
+function createService({ status = 'Uploaded', provider, questions = [], questionService, storage, onDelete } = {}) {
   const paper = {
     _id: examPaperId,
     assessment: assessmentId,
@@ -44,6 +44,10 @@ function createService({ status = 'Uploaded', provider, questions = [], question
         const fields = { ...data };
         delete fields.$addToSet;
         Object.assign(paper, fields);
+        return paper;
+      },
+      delete: async (id) => {
+        if (onDelete) onDelete(id);
         return paper;
       },
     },
@@ -73,6 +77,7 @@ function createService({ status = 'Uploaded', provider, questions = [], question
       pages: [{ page: 1, text: 'Question 1: Explain gravity.\nIt attracts matter.\nQuestion 2: Define mass.' }],
     }) },
     storageDirectory: os.tmpdir(),
+    ...(storage ? { storage } : {}),
   });
   return { service, paper, savedQuestions };
 }
@@ -593,4 +598,49 @@ test('an exam paper the middleware did not store is uploaded once by the service
   });
 
   assert.equal(uploads.length, 1);
+});
+
+test('deleting an exam paper removes the stored file and its upload record', async () => {
+  const removedFiles = [];
+  const deletedRows = [];
+  const { service, paper } = createService({
+    storage: { deleteExamPaper: async (fileName) => { removedFiles.push(fileName); return true; } },
+    onDelete: (id) => deletedRows.push(id),
+  });
+
+  const result = await service.deletePaper(assessmentId, examPaperId, teacher);
+
+  assert.equal(result.deleted, true);
+  assert.deepEqual(removedFiles, [paper.fileName]);
+  assert.deepEqual(deletedRows, [examPaperId]);
+});
+
+test('a confirmed exam paper and a locked assessment keep their upload', async () => {
+  const confirmedRows = [];
+  const confirmed = createService({ status: 'Confirmed', onDelete: (id) => confirmedRows.push(id) });
+  await assert.rejects(
+    confirmed.service.deletePaper(assessmentId, examPaperId, teacher),
+    /already saved in the question studio/
+  );
+  assert.deepEqual(confirmedRows, []);
+
+  const lockedRows = [];
+  const locked = createService({ onDelete: (id) => lockedRows.push(id) });
+  locked.service.assessments.findById = async () => ({ ...assessment, status: 'Published' });
+  await assert.rejects(
+    locked.service.deletePaper(assessmentId, examPaperId, teacher),
+    /only available while the assessment is Draft or ReadyForCorrection/
+  );
+  assert.deepEqual(lockedRows, []);
+});
+
+test('a storage failure keeps the exam-paper record so the delete can be retried', async () => {
+  const deletedRows = [];
+  const { service } = createService({
+    storage: { deleteExamPaper: async () => { throw new Error('Storage bucket unavailable'); } },
+    onDelete: (id) => deletedRows.push(id),
+  });
+
+  await assert.rejects(service.deletePaper(assessmentId, examPaperId, teacher), /Storage bucket unavailable/);
+  assert.deepEqual(deletedRows, []);
 });

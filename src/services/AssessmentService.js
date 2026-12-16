@@ -1,13 +1,17 @@
 import AssessmentRepository from '../infrastructure/database/repositories/AssessmentRepository.js';
 import ClassRepository from '../infrastructure/database/repositories/ClassRepository.js';
 import AssessmentExamPaperRepository from '../infrastructure/database/repositories/AssessmentExamPaperRepository.js';
+import AssessmentAnswerKeyRepository from '../infrastructure/database/repositories/AssessmentAnswerKeyRepository.js';
+import storageService from './storage/StorageService.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../core/errors/AppError.js';
 
 export class AssessmentService {
-  constructor() {
+  constructor({ storage = storageService } = {}) {
     this.assessmentRepository = new AssessmentRepository();
     this.classRepository = new ClassRepository();
     this.examPaperRepository = new AssessmentExamPaperRepository();
+    this.answerKeyRepository = new AssessmentAnswerKeyRepository();
+    this.storage = storage;
   }
 
   /**
@@ -143,7 +147,42 @@ export class AssessmentService {
       throw new ForbiddenError('You do not have permission to delete this assessment');
     }
 
+    await this.deleteAssessmentUploads(id);
     await this.assessmentRepository.softDelete(id);
+  }
+
+  /**
+   * Remove the exam paper and answer key uploads of an assessment: the stored
+   * objects and their records. A deleted assessment used to leave both behind,
+   * so the bucket and the upload collections kept rows nothing could reach.
+   * A storage failure never blocks the delete; it is reported in the summary.
+   */
+  async deleteAssessmentUploads(assessmentId) {
+    const summary = { examPapers: 0, answerKeys: 0, storageFailures: [] };
+
+    const examPapers = await this.examPaperRepository.find({ assessment: assessmentId }, { limit: 1000 });
+    for (const examPaper of examPapers) {
+      try {
+        await this.storage.deleteExamPaper(examPaper.fileName);
+      } catch (error) {
+        summary.storageFailures.push({ kind: 'examPaper', fileName: examPaper.fileName, message: error.message });
+      }
+      await this.examPaperRepository.delete(examPaper._id);
+      summary.examPapers += 1;
+    }
+
+    const answerKeys = await this.answerKeyRepository.find({ assessment: assessmentId }, { limit: 1000 });
+    for (const answerKey of answerKeys) {
+      try {
+        await this.storage.deleteAnswerKey(answerKey.fileName);
+      } catch (error) {
+        summary.storageFailures.push({ kind: 'answerKey', fileName: answerKey.fileName, message: error.message });
+      }
+      await this.answerKeyRepository.delete(answerKey._id);
+      summary.answerKeys += 1;
+    }
+
+    return summary;
   }
 
   /**

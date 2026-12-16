@@ -22,6 +22,10 @@ export const assessmentAnswerKeysApi = {
     const response = await apiClient.post(`/assessments/${assessmentId}/answer-keys/${answerKeyId}/ocr`);
     return response.data;
   },
+  remove: async (assessmentId, answerKeyId) => {
+    const response = await apiClient.delete(`/assessments/${assessmentId}/answer-keys/${answerKeyId}`);
+    return response.data;
+  },
   updateAnswers: async (assessmentId, answerKeyId, answers) => {
     const response = await apiClient.put(
       `/assessments/${assessmentId}/answer-keys/${answerKeyId}/answers`,

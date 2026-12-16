@@ -214,6 +214,28 @@ export class AssessmentAnswerKeyService {
     return answerKey;
   }
 
+  async deleteKey(assessmentId, answerKeyId, user) {
+    const assessment = await this.assessmentContext(assessmentId, user);
+    this.assertAssessmentAllowsAnswerKey(assessment);
+    const answerKey = await this.getKey(assessmentId, answerKeyId, user);
+    if (answerKey.status === 'Processing') {
+      throw new BadRequestError('Wait for the running OCR to finish before deleting this answer key.');
+    }
+    if (answerKey.status === 'Approved') {
+      throw new BadRequestError('This answer key is approved and its answers are the expected answers on the questions, so the upload cannot be deleted on its own. Delete the assessment to remove it.');
+    }
+    await this.removeStoredFile(answerKey.fileName);
+    await this.answerKeys.delete(answerKey._id);
+    return { answerKey, deleted: true };
+  }
+
+  async removeStoredFile(fileName) {
+    if (!STORED_FILENAME_PATTERN.test(fileName)) {
+      throw new BadRequestError('Stored answer-key filename is invalid.');
+    }
+    await this.storage.deleteAnswerKey(fileName);
+  }
+
   async processOCR(assessmentId, answerKeyId, user) {
     const assessment = await this.assessmentContext(assessmentId, user);
     this.assertAssessmentAllowsAnswerKey(assessment);

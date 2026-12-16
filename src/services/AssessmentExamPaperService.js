@@ -226,6 +226,28 @@ export class AssessmentExamPaperService {
     return examPaper;
   }
 
+  async deletePaper(assessmentId, examPaperId, user) {
+    const assessment = await this.assessmentContext(assessmentId, user);
+    this.assertEditableAssessment(assessment);
+    const examPaper = await this.getPaper(assessmentId, examPaperId, user);
+    if (examPaper.status === 'Processing') {
+      throw new BadRequestError('Wait for the running OCR to finish before deleting this exam paper.');
+    }
+    if (examPaper.status === 'Confirmed' || examPaper.confirmedQuestionIds?.length) {
+      throw new BadRequestError('The questions from this exam paper are already saved in the question studio, so the upload cannot be deleted on its own. Delete the assessment to remove it with its questions.');
+    }
+    await this.removeStoredFile(examPaper.fileName);
+    await this.examPapers.delete(examPaper._id);
+    return { examPaper, deleted: true };
+  }
+
+  async removeStoredFile(fileName) {
+    if (!STORED_FILENAME_PATTERN.test(fileName)) {
+      throw new BadRequestError('Stored exam paper filename is invalid.');
+    }
+    await this.storage.deleteExamPaper(fileName);
+  }
+
   async processOCR(assessmentId, examPaperId, user) {
     const assessment = await this.assessmentContext(assessmentId, user);
     this.assertEditableAssessment(assessment);
