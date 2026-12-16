@@ -5,6 +5,7 @@ import { Download, FileText, LoaderCircle, Save, ScanText, Trash2, Upload } from
 import Button from '../../../components/ui/Button';
 import ErrorAlert from '../../../components/ui/ErrorAlert';
 import LoadingState from '../../../components/ui/LoadingState';
+import Modal from '../../../components/ui/Modal';
 import { assessmentExamPapersApi } from '../../../api/assessmentExamPapers.api';
 import { assessmentLearningOutcomesApi } from '../../../api/assessmentLearningOutcomes.api';
 import { getAssessmentQuestionStudioPath } from '../assessmentNavigation.js';
@@ -22,6 +23,7 @@ export default function AssessmentExamPaperWorkflow({
   const [selectedFile, setSelectedFile] = useState(null);
   const [draftQuestions, setDraftQuestions] = useState([]);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const canEdit = editableStatuses.includes(assessmentStatus);
 
   const { data: examPaperResponse, isLoading, isError, error } = useQuery({
@@ -134,6 +136,7 @@ export default function AssessmentExamPaperWorkflow({
   const deleteMutation = useMutation({
     mutationFn: () => assessmentExamPapersApi.remove(assessmentId, examPaper._id),
     onSuccess: async () => {
+      setIsDeleteOpen(false);
       setErrorMessage('');
       setDraftQuestions([]);
       await refresh();
@@ -145,10 +148,6 @@ export default function AssessmentExamPaperWorkflow({
 
   const handleDelete = () => {
     if (!examPaper) return;
-    const confirmed = window.confirm(
-      `Delete the uploaded exam paper "${examPaper.originalName}"? The stored file is removed and cannot be restored.`
-    );
-    if (!confirmed) return;
     deleteMutation.mutate();
   };
 
@@ -236,7 +235,7 @@ export default function AssessmentExamPaperWorkflow({
               variant="ghost"
               icon={Trash2}
               isLoading={deleteMutation.isPending}
-              onClick={handleDelete}
+              onClick={() => setIsDeleteOpen(true)}
               className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
             >
               Delete paper
@@ -438,6 +437,27 @@ export default function AssessmentExamPaperWorkflow({
       {!examPaper && canEdit && (
         <p className="text-xs text-slate-500">Accepted formats: PDF up to 20 MB; JPEG, PNG, or WEBP up to 5 MB.</p>
       )}
+
+      <Modal
+        isOpen={isDeleteOpen}
+        onClose={() => setIsDeleteOpen(false)}
+        title="Delete exam paper"
+        description="Are you sure you want to delete this uploaded exam paper?"
+      >
+        <div className="space-y-4">
+          <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">
+            <strong>{examPaper?.originalName}</strong> is removed from storage and its upload record is deleted. This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setIsDeleteOpen(false)} disabled={deleteMutation.isPending}>
+              Cancel
+            </Button>
+            <Button variant="danger" isLoading={deleteMutation.isPending} onClick={handleDelete}>
+              Delete paper
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </section>
   );
 }
