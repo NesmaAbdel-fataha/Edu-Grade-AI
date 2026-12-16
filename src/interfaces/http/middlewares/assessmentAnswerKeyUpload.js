@@ -34,11 +34,12 @@ export function uploadAssessmentAnswerKey(req, res, next) {
       const fileName = `${randomUUID()}${ext}`;
       req.file.filename = fileName;
 
-      await storageService.uploadAnswerKey({
+      const stored = await storageService.uploadAnswerKey({
         fileName,
         buffer: req.file.buffer,
         mimeType: req.file.mimetype,
       });
+      req.file.storageKey = stored.key;
 
       req.file.path = path.join(ANSWER_KEYS_DIR, fileName);
       next();

@@ -34,11 +34,12 @@ export function uploadAssessmentExamPaper(req, res, next) {
       const fileName = `${randomUUID()}${ext}`;
       req.file.filename = fileName;
 
-      await storageService.uploadExamPaper({
+      const stored = await storageService.uploadExamPaper({
         fileName,
         buffer: req.file.buffer,
         mimeType: req.file.mimetype,
       });
+      req.file.storageKey = stored.key;
 
       req.file.path = path.join(EXAM_PAPERS_DIR, fileName);
       next();

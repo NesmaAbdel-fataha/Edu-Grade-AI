@@ -529,3 +529,68 @@ test('getPaper rejects unauthorized user requesting exam paper', async () => {
     /do not have permission/i
   );
 });
+
+test('an exam paper already stored by the upload middleware is not uploaded twice', async () => {
+  const uploads = [];
+  const service = new AssessmentExamPaperService({
+    assessments: { findById: async () => assessment },
+    classes: { findById: async () => classRecord },
+    examPapers: { create: async (data) => ({ ...data }) },
+    storage: {
+      isCloud: true,
+      uploadExamPaper: async (payload) => {
+        uploads.push(payload);
+        return { key: `assessment-exams/${payload.fileName}` };
+      },
+    },
+    storageDirectory: '/tmp',
+  });
+
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    Buffer.alloc(24),
+  ]);
+  const paper = await service.upload(assessmentId, teacher, {
+    filename: '123e4567-e89b-12d3-a456-426614174000.png',
+    originalname: 'scan.png',
+    mimetype: 'image/png',
+    buffer: png,
+    size: png.length,
+    storageKey: 'assessment-exams/123e4567-e89b-12d3-a456-426614174000.png',
+  });
+
+  assert.equal(uploads.length, 0);
+  assert.equal(paper.fileName, '123e4567-e89b-12d3-a456-426614174000.png');
+  assert.equal(paper.status, 'Uploaded');
+});
+
+test('an exam paper the middleware did not store is uploaded once by the service', async () => {
+  const uploads = [];
+  const service = new AssessmentExamPaperService({
+    assessments: { findById: async () => assessment },
+    classes: { findById: async () => classRecord },
+    examPapers: { create: async (data) => ({ ...data }) },
+    storage: {
+      isCloud: true,
+      uploadExamPaper: async (payload) => {
+        uploads.push(payload);
+        return { key: `assessment-exams/${payload.fileName}` };
+      },
+    },
+    storageDirectory: '/tmp',
+  });
+
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    Buffer.alloc(24),
+  ]);
+  await service.upload(assessmentId, teacher, {
+    filename: '123e4567-e89b-12d3-a456-426614174001.png',
+    originalname: 'scan.png',
+    mimetype: 'image/png',
+    buffer: png,
+    size: png.length,
+  });
+
+  assert.equal(uploads.length, 1);
+});

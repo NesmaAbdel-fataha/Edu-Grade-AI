@@ -102,19 +102,24 @@ export class AssessmentAnswerKeyService {
     const originalName = path.basename(file.originalname).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255);
     if (!originalName) throw new BadRequestError('Original answer-key filename is invalid.');
 
-    if (file.buffer) {
-      await this.storage.uploadAnswerKey({
-        fileName: file.filename,
-        buffer: file.buffer,
-        mimeType: file.mimetype,
-      });
-    } else if (file.path && this.storage.isCloud) {
-      const bytes = await readFile(file.path);
-      await this.storage.uploadAnswerKey({
-        fileName: file.filename,
-        buffer: bytes,
-        mimeType: file.mimetype,
-      });
+    // The upload middleware already put the bytes in storage (a serverless
+    // deployment has no writable disk), so only upload here when it did not,
+    // which is the legacy local-disk path.
+    if (!file.storageKey) {
+      if (file.buffer) {
+        await this.storage.uploadAnswerKey({
+          fileName: file.filename,
+          buffer: file.buffer,
+          mimeType: file.mimetype,
+        });
+      } else if (file.path && this.storage.isCloud) {
+        const bytes = await readFile(file.path);
+        await this.storage.uploadAnswerKey({
+          fileName: file.filename,
+          buffer: bytes,
+          mimeType: file.mimetype,
+        });
+      }
     }
 
     return this.answerKeys.create({
