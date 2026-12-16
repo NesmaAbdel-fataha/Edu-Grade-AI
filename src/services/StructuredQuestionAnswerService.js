@@ -10,13 +10,17 @@ import LearningOutcomeRepository from '../infrastructure/database/repositories/L
 import GradeRepository from '../infrastructure/database/repositories/GradeRepository.js';
 import { assertNewPublishedPaper } from './publishedPaperWorkflow.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors/AppError.js';
+import { normalizeDigits } from '../utils/questionNumber.js';
 
 export function parseAuthoredQuestionAnswers(extractedText, authoredQuestions) {
-  const questionNumbers = [...new Set(
-    authoredQuestions
-      .map((question) => String(question.questionNumber).trim().replace(/^(?:question|q)[ \t]*/i, ''))
-      .filter(Boolean)
-  )].sort((left, right) => right.length - left.length);
+  const authoredNumbers = new Map();
+  for (const question of authoredQuestions) {
+    const raw = String(question.questionNumber).trim().replace(/^(?:question|q)[ \t]*/i, '');
+    if (!raw) continue;
+    const normalized = normalizeDigits(raw);
+    if (!authoredNumbers.has(normalized)) authoredNumbers.set(normalized, raw);
+  }
+  const questionNumbers = [...authoredNumbers.keys()].sort((left, right) => right.length - left.length);
 
   if (!questionNumbers.length) return [];
 
@@ -25,7 +29,10 @@ export function parseAuthoredQuestionAnswers(extractedText, authoredQuestions) {
     `^[ \\t]*(?:question[ \\t]*|q[ \\t]*)?(${escapedNumbers.join('|')})(?=[ \\t]*[.):]|[ \\t]+|$)[ \\t]*(?:[.):][ \\t]*)?`,
     'gim'
   );
-  const markers = [...extractedText.matchAll(markerPattern)];
+  // Digits are normalised one-for-one, so indices in the normalised text match the
+  // original and the source slices below stay exact. OCR often returns authored
+  // Arabic-Indic markers as 1 2 3, and handwriting may do the reverse.
+  const markers = [...normalizeDigits(extractedText).matchAll(markerPattern)];
 
   return markers.map((marker, index) => {
     const contentStart = marker.index + marker[0].length;
@@ -33,9 +40,11 @@ export function parseAuthoredQuestionAnswers(extractedText, authoredQuestions) {
     const lines = extractedText.slice(contentStart, contentEnd).trim().split(/\r?\n/);
     const nonEmptyLine = lines.findIndex((line) => line.trim());
 
+    const questionNumber = authoredNumbers.get(marker[1]) ?? marker[1];
+
     if (nonEmptyLine === -1) {
       return {
-        questionNumber: marker[1],
+        questionNumber,
         questionText: '',
         answerText: '',
         sourceTextRange: `${contentStart}:${contentEnd}`,
@@ -46,7 +55,7 @@ export function parseAuthoredQuestionAnswers(extractedText, authoredQuestions) {
     const answerText = lines.slice(nonEmptyLine + 1).join('\n').trim();
 
     return {
-      questionNumber: marker[1],
+      questionNumber,
       questionText,
       answerText,
       sourceTextRange: `${contentStart}:${contentEnd}`,

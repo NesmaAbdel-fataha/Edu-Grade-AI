@@ -5,6 +5,7 @@ import {
   StructuredQuestionAnswerService,
 } from './StructuredQuestionAnswerService.js';
 import { createStructuredQuestionAnswerSchema } from '../interfaces/http/validations/structuredQuestionAnswer.validation.js';
+import { normalizeDigits } from '../utils/questionNumber.js';
 
 const authoredQuestions = [
   { questionNumber: 'Q1' },
@@ -115,6 +116,49 @@ test('supports Q1 and Question 2 marker formats', () => {
     { questionNumber: '1', questionText: 'What is the first answer?', answerText: 'First.' },
     { questionNumber: '2', questionText: 'What is the second answer?', answerText: 'Second.' },
   ]);
+});
+
+test('segments ASCII markers when the authored questions are numbered in Arabic-Indic digits', () => {
+  const arabicAuthored = [{ questionNumber: '١' }, { questionNumber: '٢' }];
+  const parsed = parseAuthoredQuestionAnswers([
+    '1. أوجد ناتج ضرب العدد ٧ في العدد ٨',
+    '٥٦',
+    '2. أوجد ناتج طرح العدد ١٧ من العدد ٤٥',
+    '٢٨',
+  ].join('\n'), arabicAuthored);
+
+  assert.deepEqual(parsed.map((question) => question.questionNumber), ['١', '٢']);
+  assert.equal(parsed[0].questionText, 'أوجد ناتج ضرب العدد ٧ في العدد ٨');
+  assert.equal(parsed[0].answerText, '٥٦');
+  assert.equal(parsed[1].answerText, '٢٨');
+});
+
+test('segments Arabic-Indic and extended Arabic-Indic markers for ASCII authored questions', () => {
+  const parsed = parseAuthoredQuestionAnswers([
+    '١. السؤال الأول',
+    'الإجابة ٥٦',
+    '۲. السؤال الثاني',
+    'الإجابة ۲۸',
+  ].join('\n'), authoredQuestions);
+
+  assert.deepEqual(parsed.map((question) => question.questionNumber), ['1', '2']);
+  assert.equal(parsed[0].answerText, 'الإجابة ٥٦');
+  assert.equal(parsed[1].answerText, 'الإجابة ۲۸');
+});
+
+test('digit normalization is one-for-one so source ranges stay exact', () => {
+  assert.equal(normalizeDigits('١٢٣٤٥٦٧٨٩٠'), '1234567890');
+  assert.equal(normalizeDigits('۱۲۳۴۵۶۷۸۹۰'), '1234567890');
+
+  const text = '١. السؤال\n٥٦\n٢. السؤال الثاني\n٢٨';
+  const parsed = parseAuthoredQuestionAnswers(text, [{ questionNumber: '١' }, { questionNumber: '٢' }]);
+
+  for (const question of parsed) {
+    const [start, end] = question.sourceTextRange.split(':').map(Number);
+    assert.equal(end - start, text.slice(start, end).length);
+    assert.ok(text.slice(start, end).includes(question.questionText));
+    assert.ok(text.slice(start, end).includes(question.answerText));
+  }
 });
 
 test('ignores question markers that are not authored for the assessment', () => {
