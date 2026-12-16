@@ -9,6 +9,7 @@ import ocrController from '../controllers/OCRController.js';
 import structuredQuestionAnswerController from '../controllers/StructuredQuestionAnswerController.js';
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 const router = Router();
@@ -16,10 +17,17 @@ const router = Router();
 // Configure Multer diskStorage for StudentPaper image uploads
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_COUNT = 5;
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads', 'papers');
+// Serverless deployments get a read-only working directory, so transient uploads
+// go to the platform's temp directory instead of the project folder.
+const UPLOADS_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'edugrade', 'uploads', 'papers')
+  : path.join(process.cwd(), 'uploads', 'papers');
 
-if (!fs.existsSync(UPLOADS_DIR)) {
+try {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+} catch (error) {
+  // Never let a read-only filesystem stop the app from booting.
+  console.warn('Could not create the paper upload directory:', error.message);
 }
 
 const storage = multer.diskStorage({
