@@ -256,7 +256,7 @@ export class AssessmentExamPaperService {
       throw new BadRequestError('Stored exam paper filename is invalid.');
     }
 
-    await this.examPapers.update(examPaper._id, { status: 'Processing', error: undefined });
+    await this.examPapers.update(examPaper._id, { status: 'Processing', error: null });
     let extractedText;
     try {
       const filePath = path.join(this.storageDirectory, examPaper.fileName);
@@ -276,7 +276,7 @@ export class AssessmentExamPaperService {
         extractedText: result.extractedText,
         pages: result.pages || [],
         questions,
-        error: undefined,
+        error: null,
       });
     } catch (error) {
       await this.examPapers.update(examPaper._id, {
@@ -411,7 +411,7 @@ export class AssessmentExamPaperService {
     const confirmed = await this.examPapers.update(examPaper._id, {
       status: 'Confirmed',
       confirmedQuestionIds: createdQuestions.map((question) => question._id),
-      error: undefined,
+      error: null,
     });
     return { examPaper: confirmed, questions: createdQuestions, alreadyConfirmed: false };
   }

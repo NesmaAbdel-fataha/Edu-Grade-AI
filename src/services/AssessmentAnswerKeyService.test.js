@@ -88,6 +88,14 @@ test('extracts numbered answer text in order, preserving continuations and Arabi
   ]);
 });
 
+test('answer-key OCR keeps the transcription when nothing parses', async () => {
+  const { service, answerKey } = setup();
+  service.provider = { extractDocument: async () => ({ extractedText: '[unreadable]', pages: [] }) };
+  await assert.rejects(service.processOCR(assessmentId, keyId, user), /no numbered answers/i);
+  assert.equal(answerKey.status, 'Failed');
+  assert.equal(answerKey.extractedText, '[unreadable]');
+});
+
 test('validates answer-key upload metadata and teacher ownership', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'answer-key-upload-'));
   const filePath = path.join(directory, 'source.pdf');

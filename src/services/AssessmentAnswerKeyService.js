@@ -240,7 +240,8 @@ export class AssessmentAnswerKeyService {
     if (!['Uploaded', 'Failed'].includes(answerKey.status)) {
       throw new BadRequestError(`OCR cannot start while the answer key is ${answerKey.status}.`);
     }
-    await this.answerKeys.update(answerKey._id, { status: 'Processing', error: undefined });
+    await this.answerKeys.update(answerKey._id, { status: 'Processing', error: null });
+    let extractedText;
     try {
       const result = await this.provider.extractDocument({
         filePath: path.join(this.storageDirectory, answerKey.fileName),
@@ -248,6 +249,7 @@ export class AssessmentAnswerKeyService {
         mimeType: answerKey.mimeType,
         purpose: 'answer-key',
       });
+      extractedText = result.extractedText;
       const extracted = extractAnswerKeyDrafts(result.extractedText);
       if (!extracted.length) {
         throw new BadRequestError('OCR found no numbered answers. Check the document and retry with a clearer scan.');
@@ -258,11 +260,14 @@ export class AssessmentAnswerKeyService {
         status: 'ReadyForReview',
         extractedText: result.extractedText,
         answers: this.reconcileAnswers(extracted, questions),
-        error: undefined,
+        error: null,
       });
     } catch (error) {
       await this.answerKeys.update(answerKey._id, {
         status: 'Failed',
+        // Keep whatever the provider read even when nothing parsed, so the upload can be
+        // inspected without another provider call.
+        ...(extractedText ? { extractedText } : {}),
         error: error.message || 'Answer-key OCR failed. Please retry.',
       });
       if (error instanceof AppError) throw error;
@@ -382,7 +387,7 @@ export class AssessmentAnswerKeyService {
       approvedBy: user.id,
       approvedAt: new Date(),
       answers: reconciled,
-      error: undefined,
+      error: null,
     };
     await this.persistApproval(answerKey, updates, approvalData);
     return { answerKey: await this.answerKeys.findById(answerKey._id), alreadyApproved: false };
